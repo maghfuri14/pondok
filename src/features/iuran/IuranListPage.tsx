@@ -61,6 +61,7 @@ function formatPeriodeRecord(r: IuranPembayaran): string {
 const IuranListPage: React.FC = () => {
   const [user, setUser] = useState<AuthUser | null>(null);
   const isPemilik = user?.role === 'pemilik';
+  const isSuperAdmin = user?.role === 'super_admin';
 
   useEffect(() => {
     authStore.getUser().then(setUser);
@@ -159,12 +160,12 @@ const IuranListPage: React.FC = () => {
     setIsModalOpen(true);
   };
 
-  const confirmBatalkan = async () => {
+  const confirmBatalkan = async (alasan?: string) => {
     const target = cancelTarget;
     if (!target || isCancelling) return;
     setIsCancelling(true);
     try {
-      await iuranPembayaranService.batalkanPembayaran(target.id);
+      await iuranPembayaranService.batalkanPembayaran(target.id, alasan);
       showToast(`Pembayaran ${target.nama_pembayar} berhasil dibatalkan`, 'success');
       setCancelTarget(null);
       load();
@@ -409,7 +410,7 @@ const IuranListPage: React.FC = () => {
                           <Printer className="w-3 h-3" />
                           <span>Struk</span>
                         </button>
-                        {!isPemilik && (
+                        {isSuperAdmin && (r as { status?: string }).status !== 'Dibatalkan' && (
                           <button
                             type="button"
                             onClick={() => setCancelTarget(r)}
@@ -464,7 +465,7 @@ const IuranListPage: React.FC = () => {
                   >
                     <Printer className="w-3.5 h-3.5" /> Struk
                   </button>
-                  {!isPemilik && (
+                  {isSuperAdmin && (r as { status?: string }).status !== 'Dibatalkan' && (
                     <button
                       type="button"
                       onClick={() => setCancelTarget(r)}
@@ -763,6 +764,7 @@ const IuranListPage: React.FC = () => {
       {/* Konfirmasi Pembatalan Pembayaran Iuran */}
       <ConfirmDialog
         isOpen={Boolean(cancelTarget)}
+        inputLabel="Alasan pembatalan"
         title="Batalkan Pembayaran Iuran"
         message={`Batalkan pembayaran ${cancelTarget?.nama_pembayar || ''} sebesar ${
           cancelTarget ? formatRupiah(cancelTarget.nominal) : ''

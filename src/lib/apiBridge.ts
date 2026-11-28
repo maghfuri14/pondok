@@ -241,8 +241,8 @@ export async function installApiBridge(): Promise<void> {
         await syncFromApi();
         return localByIdOrThrow<KilatanRecord>(transaksiKey, result.data.id);
       },
-      async batalkanPembayaran(id: string) {
-        await post(`/api/pembayaran/${modul}/${id}/batalkan`);
+      async batalkanPembayaran(id: string, alasan?: string) {
+        await post(`/api/pembayaran/${modul}/${id}/batalkan`, { alasan });
         await syncFromApi();
       },
     });
@@ -255,8 +255,8 @@ export async function installApiBridge(): Promise<void> {
       await syncFromApi();
       return localByIdOrThrow<IuranRecord>('al_hidayah_iuran_pembayaran', result.data.id);
     },
-    async batalkanPembayaran(id: string) {
-      await post(`/api/pembayaran/iuran/${id}/batalkan`);
+    async batalkanPembayaran(id: string, alasan?: string) {
+      await post(`/api/pembayaran/iuran/${id}/batalkan`, { alasan });
       await syncFromApi();
     },
     async getIuranTambahan() {

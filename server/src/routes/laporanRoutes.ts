@@ -2,11 +2,16 @@ import { Router } from 'express';
 import { requireAuth } from '../auth';
 import { query, type Rows } from '../db';
 import { asyncHandler, badRequest } from '../errors';
+import { jalankanRekonsiliasi } from '../rekonsiliasi';
 
 type Jenis = 'keuangan' | 'santri' | 'pendaftaran' | 'syahriyah' | 'iuran' | 'kilatan';
 const JENIS: Jenis[] = ['keuangan', 'santri', 'pendaftaran', 'syahriyah', 'iuran', 'kilatan'];
 
 export const laporanRoutes = Router();
+
+laporanRoutes.get('/rekonsiliasi', requireAuth, asyncHandler(async (_req, res) => {
+  res.json({ data: await jalankanRekonsiliasi() });
+}));
 
 laporanRoutes.get('/:jenis', requireAuth, asyncHandler(async (req, res) => {
   const jenis = req.params.jenis as Jenis;
@@ -46,7 +51,7 @@ laporanRoutes.get('/:jenis', requireAuth, asyncHandler(async (req, res) => {
     case 'iuran':
       data = await query<Rows>(
         `SELECT m.id, m.nama, SUM(p.nominal) AS dibayar, COUNT(p.id) AS transaksi
-         FROM master_iuran m LEFT JOIN iuran_pembayaran p ON p.iuran_id = m.id AND YEAR(p.tanggal_bayar) = ?
+         FROM master_iuran m LEFT JOIN iuran_pembayaran p ON p.iuran_id = m.id AND p.status = 'Aktif' AND COALESCE(p.periode_tahun, YEAR(p.tanggal_bayar)) = ?
          GROUP BY m.id ORDER BY m.nama`,
         [tahun]
       );

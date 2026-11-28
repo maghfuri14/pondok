@@ -194,7 +194,7 @@ export const iuranPembayaranService = {
    * - menghapus entri kas terkait via kasService.deleteKasSumber('iuran', id)
    * Jika salah satu langkah gagal, seluruh perubahan dikembalikan.
    */
-  async batalkanPembayaran(recordId: string): Promise<void> {
+  async batalkanPembayaran(recordId: string, _alasan?: string): Promise<void> {
     const transaksi = readAll();
     const record = transaksi.find((r) => r.id === recordId);
     if (!record) throw new Error('Pembayaran iuran tidak ditemukan atau sudah dibatalkan');

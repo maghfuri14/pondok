@@ -7,6 +7,7 @@ import { asyncHandler, badRequest, conflict, forbidden, notFound } from '../erro
 import { newId } from '../id';
 import { ADMIN_ROLES, WRITE_ROLES } from '../roles';
 import { requireDate, requireOneOf, requireText, isValidCalendarDate } from '../validation';
+import { kasRoutes } from './kasRoutes';
 
 export const masterRoutes = Router();
 
@@ -184,52 +185,7 @@ masterRoutes.post('/santri/import', requireAuth, requireRole(...WRITE_ROLES), as
 masterRoutes.use('/santri', santri);
 
 /* ── Kas: entri dari pembayaran tidak bisa diubah/dihapus langsung ── */
-const kas = Router();
-
-kas.put('/:id', requireAuth, requireRole(...WRITE_ROLES), asyncHandler(async (req, res) => {
-  const rows = await query<Rows>('SELECT sumber_modul FROM buku_kas WHERE id = ?', [req.params.id]);
-  if (!rows[0]) throw notFound('Transaksi kas tidak ditemukan');
-  if (rows[0].sumber_modul) throw forbidden('Transaksi dari pembayaran harus dibatalkan dari menu asalnya');
-  const allowed = ['tanggal', 'jenis', 'kategori_nama', 'nominal', 'keterangan'];
-  const body = req.body as Record<string, unknown>;
-  const sets: string[] = [];
-  const params: unknown[] = [];
-  for (const field of allowed) {
-    if (Object.prototype.hasOwnProperty.call(body, field)) {
-      sets.push(`\`${field}\` = ?`);
-      params.push(body[field]);
-    }
-  }
-  if (!sets.length) throw badRequest('Tidak ada field yang diubah');
-  params.push(req.params.id);
-  await execute(`UPDATE buku_kas SET ${sets.join(', ')} WHERE id = ?`, params);
-  await logActivity({ modul: 'Kas', aksi: 'Ubah', deskripsi: `Mengubah kas ${req.params.id}`, ref_id: req.params.id, userId: req.user?.id });
-  res.json({ data: { id: req.params.id } });
-}));
-
-kas.delete('/:id', requireAuth, requireRole(...WRITE_ROLES), asyncHandler(async (req, res) => {
-  const rows = await query<Rows>('SELECT sumber_modul, kategori_nama FROM buku_kas WHERE id = ?', [req.params.id]);
-  if (!rows[0]) throw notFound('Transaksi kas tidak ditemukan');
-  if (rows[0].sumber_modul) throw forbidden('Transaksi dari pembayaran harus dibatalkan dari menu asalnya');
-  await execute('DELETE FROM buku_kas WHERE id = ?', [req.params.id]);
-  await logActivity({ modul: 'Kas', aksi: 'Hapus', deskripsi: `Menghapus kas ${rows[0].kategori_nama}`, ref_id: req.params.id, userId: req.user?.id });
-  res.status(204).end();
-}));
-
-kas.use(
-  '/',
-  crudRouter({
-    table: 'buku_kas',
-    prefix: 'k',
-    fields: ['tanggal', 'jenis', 'kategori_nama', 'nominal', 'keterangan'],
-    searchFields: ['keterangan', 'kategori_nama'],
-    filterFields: ['jenis', 'kategori_nama'],
-    orderBy: '`tanggal` DESC',
-    auditModul: 'Kas',
-    writeRoles: WRITE_ROLES,
-  })
-);
-masterRoutes.use('/kas', kas);
+masterRoutes.use('/kas', kasRoutes);
 
 /* ── Pendaftaran + konversi ── */
 const pendaftaran = Router();
