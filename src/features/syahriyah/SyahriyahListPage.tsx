@@ -51,6 +51,7 @@ interface MatrixRow {
 export const SyahriyahListPage: React.FC = () => {
   const [user, setUser] = useState<AuthUser | null>(null);
   const isPemilik = user?.role === 'pemilik';
+  const isSuperAdmin = user?.role === 'super_admin';
 
   useEffect(() => {
     authStore.getUser().then(setUser);
@@ -186,12 +187,12 @@ export const SyahriyahListPage: React.FC = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [showRiwayat, tahun]);
 
-  const confirmBatalkan = async () => {
+  const confirmBatalkan = async (alasan?: string) => {
     const target = cancelTarget;
     if (!target || isCancelling) return;
     setIsCancelling(true);
     try {
-      await syahriyahService.batalkanPembayaran(target.id);
+      await syahriyahService.batalkanPembayaran(target.id, alasan);
       showToast(
         `Pembayaran ${target.nomor_kuitansi || target.id} telah dibatalkan`,
         'success',
@@ -660,6 +661,9 @@ export const SyahriyahListPage: React.FC = () => {
                         </td>
                         <td className="px-3 py-2.5 font-medium text-[#0F172A] whitespace-nowrap">
                           {r.nomor_kuitansi || r.id}
+                          {(r as { status?: string }).status === 'Dibatalkan' && (
+                            <span className="ml-2 px-1.5 py-0.5 rounded bg-red-50 text-red-600 text-[10px] font-semibold">Dibatalkan</span>
+                          )}
                         </td>
                         <td className="px-3 py-2.5 text-slate-700">
                           {r.santri_nama}
@@ -684,7 +688,7 @@ export const SyahriyahListPage: React.FC = () => {
                               <Printer className="w-3 h-3" />
                               <span>Struk</span>
                             </button>
-                            {!isPemilik && (
+                            {isSuperAdmin && (r as { status?: string }).status !== 'Dibatalkan' && (
                               <button
                                 onClick={() => setCancelTarget(r)}
                                 className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border border-red-200 text-red-600 hover:bg-red-50 font-semibold transition-colors text-[11px]"
@@ -723,12 +727,13 @@ export const SyahriyahListPage: React.FC = () => {
       {/* Konfirmasi Pembatalan Pembayaran */}
       <ConfirmDialog
         isOpen={Boolean(cancelTarget)}
+        inputLabel="Alasan pembatalan"
         title="Batalkan Pembayaran"
         message={`Batalkan transaksi ${
           cancelTarget?.nomor_kuitansi || cancelTarget?.id || ''
         } (${cancelTarget?.santri_nama || ''}) sebesar ${
           cancelTarget ? formatRupiah(cancelTarget.total_pembayaran) : ''
-        }?\n\nTotal bayar bulan terkait akan dikurangi kembali, entri kas dibatalkan, dan kwitansi tidak berlaku lagi.`}
+        }?\n\nTotal bayar bulan terkait akan dikurangi kembali, entri kas dibalik dengan entri pembalik, dan kwitansi tidak berlaku lagi.`}
         confirmLabel="Ya, Batalkan"
         variant="warning"
         onConfirm={confirmBatalkan}

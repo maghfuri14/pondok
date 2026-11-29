@@ -434,7 +434,7 @@ export const syahriyahService = {
    * - nomor kuitansi TIDAK dipakai ulang (counter tetap maju agar tidak duplikat)
    * Jika salah satu langkah gagal, seluruh perubahan dikembalikan.
    */
-  async batalkanPembayaran(recordId: string): Promise<void> {
+  async batalkanPembayaran(recordId: string, _alasan?: string): Promise<void> {
     const transaksi = getStoredTransaksiData();
     const record = transaksi.find((t) => t.id === recordId);
     if (!record) throw new Error('Transaksi tidak ditemukan atau sudah dibatalkan');

@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 
 /**
  * Dialog konfirmasi generik (pengganti window.confirm di sisi UI).
@@ -12,7 +12,9 @@ export interface ConfirmDialogProps {
   cancelLabel?: string;
   /** danger = tombol merah (hapus), warning = amber, primary = emerald */
   variant?: 'danger' | 'warning' | 'primary';
-  onConfirm: () => void;
+  /** Jika diisi, dialog menampilkan kolom teks wajib (minimal 5 karakter). */
+  inputLabel?: string;
+  onConfirm: (value?: string) => void;
   onClose: () => void;
 }
 
@@ -23,9 +25,16 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
   confirmLabel = 'Konfirmasi',
   cancelLabel = 'Batal',
   variant = 'danger',
+  inputLabel,
   onConfirm,
   onClose,
 }) => {
+  const [inputValue, setInputValue] = useState('');
+
+  useEffect(() => {
+    if (!isOpen) setInputValue('');
+  }, [isOpen]);
+
   // Tutup dengan tombol ESC
   useEffect(() => {
     if (!isOpen) return;
@@ -62,6 +71,20 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
           <p className="text-sm text-slate-600 mt-2 whitespace-pre-line">{message}</p>
         </div>
 
+        {inputLabel && (
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">{inputLabel}</label>
+            <textarea
+              value={inputValue}
+              onChange={(e) => setInputValue(e.target.value)}
+              rows={3}
+              maxLength={500}
+              placeholder="Minimal 5 karakter"
+              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-red-200"
+            />
+          </div>
+        )}
+
         <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
           <button
             type="button"
@@ -72,8 +95,9 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
           </button>
           <button
             type="button"
-            onClick={onConfirm}
-            className={`px-4 py-2 rounded-lg text-white text-xs font-semibold transition-colors shadow-xs ${confirmClass}`}
+            onClick={() => onConfirm(inputLabel ? inputValue.trim() : undefined)}
+            disabled={Boolean(inputLabel) && inputValue.trim().length < 5}
+            className={`px-4 py-2 rounded-lg text-white text-xs font-semibold transition-colors shadow-xs disabled:opacity-50 disabled:cursor-not-allowed ${confirmClass}`}
           >
             {confirmLabel}
           </button>

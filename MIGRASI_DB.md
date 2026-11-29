@@ -143,7 +143,6 @@ CREATE TABLE IF NOT EXISTS syahriyah_bulan (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 ALTER TABLE syahriyah_bulan ADD COLUMN IF NOT EXISTS keringanan TINYINT(1) NOT NULL DEFAULT 0;
-ALTER TABLE keringanan_syahriyah ADD COLUMN IF NOT EXISTS jenis ENUM('kustom','setengah','penuh') NOT NULL DEFAULT 'kustom';
 
 -- 4b. keringanan syahriyah (Super Admin)
 CREATE TABLE IF NOT EXISTS keringanan_syahriyah (
@@ -166,6 +165,8 @@ CREATE TABLE IF NOT EXISTS keringanan_syahriyah (
   INDEX idx_keringanan_santri (santri_id, tahun)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+
+ALTER TABLE keringanan_syahriyah ADD COLUMN IF NOT EXISTS jenis ENUM('kustom','setengah','penuh') NOT NULL DEFAULT 'kustom';
 -- 4c. Migrasi keringanan lintas tahun: buang kolom & constraint sisa lama.
 --     CREATE TABLE IF NOT EXISTS tidak mengubah tabel yang sudah ada, jadi tanpa
 --     blok ini DB lama tetap punya tahun_selesai NOT NULL DEFAULT 0 + CHECK lama
@@ -388,6 +389,23 @@ CREATE TABLE IF NOT EXISTS activity_log (
   INDEX idx_activity_waktu (waktu),
   INDEX idx_activity_modul (modul)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- 19. Pembatalan lunak & entri pembalik (idempotent; aman di DB baru maupun lama)
+--     Transaksi yang dibatalkan TIDAK dihapus: status berubah dan kas dibalik
+--     dengan entri pembalik (buku_kas.pembalik_dari_id, UNIQUE = satu pembalik per entri).
+ALTER TABLE transaksi_syahriyah ADD COLUMN IF NOT EXISTS status ENUM('Aktif','Dibatalkan') NOT NULL DEFAULT 'Aktif';
+ALTER TABLE transaksi_syahriyah ADD COLUMN IF NOT EXISTS dibatalkan_at DATETIME NULL;
+ALTER TABLE transaksi_syahriyah ADD COLUMN IF NOT EXISTS dibatalkan_oleh VARCHAR(36) NULL;
+ALTER TABLE transaksi_syahriyah ADD COLUMN IF NOT EXISTS alasan_batal TEXT NULL;
+ALTER TABLE transaksi_kilatan ADD COLUMN IF NOT EXISTS status ENUM('Aktif','Dibatalkan') NOT NULL DEFAULT 'Aktif';
+ALTER TABLE transaksi_kilatan ADD COLUMN IF NOT EXISTS dibatalkan_at DATETIME NULL;
+ALTER TABLE transaksi_kilatan ADD COLUMN IF NOT EXISTS dibatalkan_oleh VARCHAR(36) NULL;
+ALTER TABLE transaksi_kilatan ADD COLUMN IF NOT EXISTS alasan_batal TEXT NULL;
+ALTER TABLE iuran_pembayaran ADD COLUMN IF NOT EXISTS status ENUM('Aktif','Dibatalkan') NOT NULL DEFAULT 'Aktif';
+ALTER TABLE iuran_pembayaran ADD COLUMN IF NOT EXISTS dibatalkan_at DATETIME NULL;
+ALTER TABLE iuran_pembayaran ADD COLUMN IF NOT EXISTS dibatalkan_oleh VARCHAR(36) NULL;
+ALTER TABLE iuran_pembayaran ADD COLUMN IF NOT EXISTS alasan_batal TEXT NULL;
+ALTER TABLE buku_kas ADD COLUMN IF NOT EXISTS pembalik_dari_id VARCHAR(36) NULL UNIQUE;
 ```
 
 ## 6. Batas transaksi atomik
@@ -399,7 +417,7 @@ Gunakan `START TRANSACTION` / `COMMIT` / **`ROLLBACK` di `catch`**. Urutan kunci
 | Bayar Syahriyah | lock `kuitansi_counter` (`FOR UPDATE`) → INSERT `transaksi_syahriyah` → INSERT `buku_kas` (`sumber_modul='syahriyah'`) → UPDATE/INSERT `syahriyah_bulan` (kurangi sisa, hitung ulang status) → increment counter → INSERT `activity_log` |
 | Bayar Kilatan | sama, dengan `kilatan_bulan` & `transaksi_kilatan` |
 | Bayar Iuran | INSERT `iuran_pembayaran` → INSERT `buku_kas` (`sumber_modul='iuran'`) → INSERT `activity_log` (tanpa counter kuitansi) |
-| **Batal bayar** (3 modul) | verifikasi record + baris matriks + entri kas ada → kembalikan `total_dibayar` & status → DELETE transaksi → DELETE `buku_kas` → INSERT `activity_log`. **Counter kuitansi TIDAK dikembalikan.** |
+| **Batal bayar** (3 modul, hanya `super_admin`, wajib `alasan`) | kunci transaksi (`status='Aktif'`) → kurangi `total_dibayar` (guard `total_dibayar >= ?`) → hitung ulang status → tandai transaksi `Dibatalkan` (+ waktu, pembatal, alasan) → INSERT `buku_kas` pembalik (`pembalik_dari_id`, jenis Pengeluaran). Entri kas asli dan transaksi **tidak dihapus**. Counter kuitansi tidak dikembalikan. |
 | Konversi pendaftar | INSERT `santri` → UPDATE `pendaftaran` (`status='Menjadi Santri'`, `nis_generated`, `santri_id`) → INSERT `activity_log` |
 | Restore backup | validasi struktur + relasi (semua FK harus ada) → tulis semua tabel dalam satu transaksi |
 
@@ -438,7 +456,7 @@ Service worker **hanya cache aset statik** (HTML/CSS/JS/gambar/font). Data keuan
 
 - `npm run lint`, `npm test`, `npm run build` tetap hijau.
 - Smoke test database: jalankan DDL di MySQL 8 kosong → `/api/setup` → login → bayar syahriyah → cek 4 tabel berubah → batalkan → cek rollback + counter tidak mundur.
-- Uji konkurensi: dua request bayar bersamaan → nomor kuitansi tetap unik (ditolak oleh `UNIQUE` + `FOR UPDATE`).
+- Uji konkurensi: dua request bayar bersamaan → nomor kuitansi tetap unik (ditolak oleh `UNIQUE` + `FOR UPDATE`), dan total matriks sama dengan jumlah pembayaran (update bersyarat atomik, tanpa lost update).
 - Uji otorisasi: `pemilik` mendapat 403 untuk semua endpoint mutation.
 
 ## 10. Catatan keamanan

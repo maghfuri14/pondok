@@ -147,11 +147,9 @@ export const KeringananModal: React.FC<KeringananModalProps> = ({
 
   const handleHapus = async (id: string) => {
     try {
-      // Histori lunas jadi bermuktahir: Cabut memotong periode (bulan
-      // setelah bulan berjalan kembali tarif penuh); bulan lunas sebelumnya
-      // tidak berubah (harga mati).
-      const dariBulan = new Date().getMonth() + 1;
-      await waiverService.hapus(id, dariBulan);
+      // Bulan pencabutan ditentukan server (WIB), bukan jam browser.
+      // Bulan lunas sebelumnya tidak berubah (harga mati).
+      await waiverService.hapus(id);
       showToast('Keringanan dicabut (histori lunas tidak berubah)', 'success');
       await loadWaivers(santriId, tahunInput);
       onSuccess();

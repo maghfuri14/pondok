@@ -1,13 +1,20 @@
 import { Router } from 'express';
 import type { PoolConnection } from 'mysql2/promise';
-import { requireAuth } from '../auth';
+import { requireAuth, requireRole } from '../auth';
 import { logActivity } from '../audit';
 import { query, withTransaction, type Rows } from '../db';
-import { asyncHandler, badRequest, notFound } from '../errors';
+import { asyncHandler, badRequest, conflict, notFound } from '../errors';
 import { newId } from '../id';
 import { nextNomorKuitansi, tahunDariTanggal } from '../kuitansi';
-import { WRITE_ROLES } from '../roles';
-import { requireRole } from '../auth';
+import {
+  MATRIKS_KILATAN,
+  MATRIKS_SYAHRIYAH,
+  buatPembalikKas,
+  tambahDibayar,
+  kurangiDibayar,
+  tanggalWibHariIni,
+} from '../keuangan';
+import { ADMIN_ROLES, WRITE_ROLES } from '../roles';
 import {
   isAfterKeluar,
   isBeforeEntryEvent,
@@ -26,18 +33,6 @@ export const pembayaranRoutes = Router();
 const KATEGORI_EVENT = ['Jumadil Ula', 'Maulid', 'Romadhon', 'Dzulhijjah'] as const;
 const METODE = ['Tunai', 'Transfer', 'Lainnya'] as const;
 const JENIS = ['Penuh', 'Sebagian'] as const;
-
-const Status = {
-  Lunas: 'Lunas',
-  Sebagian: 'Sebagian',
-  Belum: 'Belum',
-} as const;
-
-function statusDari(tagihan: number, dibayar: number): string {
-  if (tagihan > 0 && dibayar >= tagihan) return Status.Lunas;
-  if (dibayar > 0) return Status.Sebagian;
-  return Status.Belum;
-}
 
 async function rowsFrom(conn: PoolConnection, sql: string, params: unknown[] = []): Promise<Row[]> {
   const [rows] = await conn.query(sql, params);
@@ -74,6 +69,34 @@ function parseIuranTambahan(value: unknown): Array<{ id: string; nama: string; n
       nominal: requirePositiveInteger(raw.nominal, 'Nominal iuran tambahan'),
     };
   });
+}
+
+/**
+ * T1: iuran tambahan diverifikasi ke master (tabel iuran_tambahan). Nilai master
+ * yang dipakai; nominal kiriman klien harus sama, bila tidak ditolak agar
+ * perbedaan tampil jelas. Tipe harus sesuai modul pembayaran.
+ */
+async function verifikasiIuranTambahan(
+  conn: PoolConnection,
+  tambahan: Array<{ id: string; nama: string; nominal: number }>,
+  modul: 'Syahriyah' | 'Kilatan'
+): Promise<Array<{ id: string; nama: string; nominal: number }>> {
+  const hasil: Array<{ id: string; nama: string; nominal: number }> = [];
+  for (const item of tambahan) {
+    const rows = await rowsFrom(conn, 'SELECT nama, tipe, nominal FROM iuran_tambahan WHERE id = ?', [item.id]);
+    const master = rows[0];
+    if (!master) throw badRequest(`Iuran tambahan ${item.nama} tidak ditemukan di master`);
+    if (master.tipe !== 'Keduanya' && master.tipe !== modul) {
+      throw badRequest(`Iuran tambahan ${String(master.nama)} tidak berlaku untuk pembayaran ${modul.toLowerCase()}`);
+    }
+    if (Number(master.nominal) !== item.nominal) {
+      throw conflict(
+        `Nominal iuran tambahan ${String(master.nama)} sudah berubah (master Rp${Number(master.nominal).toLocaleString('id-ID')}); muat ulang halaman`
+      );
+    }
+    hasil.push({ id: item.id, nama: String(master.nama), nominal: Number(master.nominal) });
+  }
+  return hasil;
 }
 
 function totalItems(items: Array<{ nominal: number }>): number {
@@ -127,21 +150,12 @@ pembayaranRoutes.post(
         if (!isBulanDitagihkan(String(santri.tanggal_masuk), item.tahun, item.bulan, santri.tanggal_keluar ? String(santri.tanggal_keluar) : undefined, periods)) {
           throw badRequest(`Bulan ${item.bulan}/${item.tahun} tidak ditagihkan untuk santri ini`);
         }
-        const matrix = await rowsFrom(
-          conn,
-          'SELECT nominal_tagihan, total_dibayar FROM syahriyah_bulan WHERE santri_id = ? AND tahun = ? AND bulan = ?',
-          [santriId, item.tahun, item.bulan]
-        );
-        if (!matrix[0]) throw badRequest(`Data tagihan ${item.bulan}/${item.tahun} tidak ditemukan`);
-        const sisa = Math.max(0, Number(matrix[0].nominal_tagihan) - Number(matrix[0].total_dibayar));
-        if (item.nominal > sisa) {
-          throw badRequest(`Pembayaran bulan ${item.bulan}/${item.tahun} melebihi sisa tagihan`);
-        }
       }
 
+      const tambahanV = await verifikasiIuranTambahan(conn, tambahan, 'Syahriyah');
       const nomorKuitansi = await nextNomorKuitansi(conn, tahunDariTanggal(tanggalBayar));
       const id = newId('trx_s');
-      const total = totalItems(items) + totalItems(tambahan);
+      const total = totalItems(items) + totalItems(tambahanV);
 
       await conn.execute(
         `INSERT INTO transaksi_syahriyah
@@ -156,7 +170,7 @@ pembayaranRoutes.post(
           tanggalBayar,
           metode,
           keterangan || null,
-          tambahan.length ? JSON.stringify(tambahan) : null,
+          tambahanV.length ? JSON.stringify(tambahanV) : null,
           JSON.stringify(items),
           total,
           req.user?.id ?? null,
@@ -171,17 +185,15 @@ pembayaranRoutes.post(
       );
       await conn.execute('UPDATE transaksi_syahriyah SET kas_id = ? WHERE id = ?', [kasId, id]);
 
-      for (const item of items) {
-        const matrix = await rowsFrom(
+      // Update matriks atomik: gagal bila melebihi sisa, lalu seluruh transaksi di-rollback.
+      // Urutan kunci baris konsisten (anti-deadlock).
+      for (const item of [...items].sort((a, b) => a.tahun - b.tahun || a.bulan - b.bulan)) {
+        await tambahDibayar(
           conn,
-          'SELECT nominal_tagihan, total_dibayar FROM syahriyah_bulan WHERE santri_id = ? AND tahun = ? AND bulan = ?',
-          [santriId, item.tahun, item.bulan]
-        );
-        const dibayar = Number(matrix[0].total_dibayar) + item.nominal;
-        const tagihan = Number(matrix[0].nominal_tagihan);
-        await conn.execute(
-          'UPDATE syahriyah_bulan SET total_dibayar = ?, status = ? WHERE santri_id = ? AND tahun = ? AND bulan = ?',
-          [dibayar, statusDari(tagihan, dibayar), santriId, item.tahun, item.bulan]
+          MATRIKS_SYAHRIYAH,
+          { santriId, tahun: item.tahun, nilai: item.bulan },
+          item.nominal,
+          `bulan ${item.bulan}/${item.tahun}`
         );
       }
 
@@ -252,19 +264,12 @@ pembayaranRoutes.post(
         ) {
           throw badRequest(`Event ${item.event} ${item.tahun} tidak ditagihkan untuk santri ini`);
         }
-        const matrix = await rowsFrom(
-          conn,
-          'SELECT nominal_tagihan, total_dibayar FROM kilatan_bulan WHERE santri_id = ? AND tahun = ? AND event = ?',
-          [santriId, item.tahun, item.event]
-        );
-        if (!matrix[0]) throw badRequest(`Data tagihan event ${item.event} ${item.tahun} tidak ditemukan`);
-        const sisa = Math.max(0, Number(matrix[0].nominal_tagihan) - Number(matrix[0].total_dibayar));
-        if (item.nominal > sisa) throw badRequest(`Pembayaran event ${item.event} melebihi sisa tagihan`);
       }
 
+      const tambahanV = await verifikasiIuranTambahan(conn, tambahan, 'Kilatan');
       const nomorKuitansi = await nextNomorKuitansi(conn, tahunDariTanggal(tanggalBayar));
       const id = newId('trx_k');
-      const total = totalItems(items) + totalItems(tambahan);
+      const total = totalItems(items) + totalItems(tambahanV);
 
       await conn.execute(
         `INSERT INTO transaksi_kilatan
@@ -279,7 +284,7 @@ pembayaranRoutes.post(
           tanggalBayar,
           metode,
           keterangan || null,
-          tambahan.length ? JSON.stringify(tambahan) : null,
+          tambahanV.length ? JSON.stringify(tambahanV) : null,
           JSON.stringify(items),
           total,
           req.user?.id ?? null,
@@ -294,17 +299,13 @@ pembayaranRoutes.post(
       );
       await conn.execute('UPDATE transaksi_kilatan SET kas_id = ? WHERE id = ?', [kasId, id]);
 
-      for (const item of items) {
-        const matrix = await rowsFrom(
+      for (const item of [...items].sort((a, b) => a.tahun - b.tahun || a.event.localeCompare(b.event))) {
+        await tambahDibayar(
           conn,
-          'SELECT nominal_tagihan, total_dibayar FROM kilatan_bulan WHERE santri_id = ? AND tahun = ? AND event = ?',
-          [santriId, item.tahun, item.event]
-        );
-        const dibayar = Number(matrix[0].total_dibayar) + item.nominal;
-        const tagihan = Number(matrix[0].nominal_tagihan);
-        await conn.execute(
-          'UPDATE kilatan_bulan SET total_dibayar = ?, status = ? WHERE santri_id = ? AND tahun = ? AND event = ?',
-          [dibayar, statusDari(tagihan, dibayar), santriId, item.tahun, item.event]
+          MATRIKS_KILATAN,
+          { santriId, tahun: item.tahun, nilai: item.event },
+          item.nominal,
+          `event ${item.event} ${item.tahun}`
         );
       }
 
@@ -393,7 +394,7 @@ pembayaranRoutes.post(
   })
 );
 
-/* ──────────────────────────── BATALKAN ──────────────────────────── */
+/* ──────────────────────────── BATALKAN (pembatalan lunak) ──────────────────────────── */
 
 function parseItems(value: unknown): Row[] {
   if (Array.isArray(value)) return value as Row[];
@@ -411,75 +412,89 @@ function parseItems(value: unknown): Row[] {
 const PEMBAYARAN_MODUL = {
   syahriyah: {
     tabel: 'transaksi_syahriyah',
-    matriks: 'syahriyah_bulan',
+    matriks: MATRIKS_SYAHRIYAH,
     kategori: 'Syahriyah',
     modulAudit: 'Syahriyah' as const,
-    kunci: (item: Row) => ({ field: 'bulan', value: Number(item.bulan), tahun: Number(item.tahun) }),
+    label: (item: Row) => `bulan ${Number(item.bulan)}/${Number(item.tahun)}`,
+    nilai: (item: Row) => Number(item.bulan),
+    tahun: (item: Row) => Number(item.tahun),
   },
   kilatan: {
     tabel: 'transaksi_kilatan',
-    matriks: 'kilatan_bulan',
+    matriks: MATRIKS_KILATAN,
     kategori: 'Kilatan',
     modulAudit: 'Kilatan' as const,
-    kunci: (item: Row) => ({ field: 'event', value: String(item.event), tahun: Number(item.tahun) }),
+    label: (item: Row) => `event ${String(item.event)} ${Number(item.tahun)}`,
+    nilai: (item: Row) => String(item.event),
+    tahun: (item: Row) => Number(item.tahun),
   },
   iuran: {
     tabel: 'iuran_pembayaran',
-    matriks: '',
+    matriks: null,
     kategori: 'Iuran',
     modulAudit: 'Iuran' as const,
-    kunci: () => ({ field: '', value: '', tahun: 0 }),
+    label: () => '',
+    nilai: () => '',
+    tahun: () => 0,
   },
 };
 
 pembayaranRoutes.post(
   '/:modul/:id/batalkan',
   requireAuth,
-  requireRole(...WRITE_ROLES),
+  requireRole(...ADMIN_ROLES),
   asyncHandler(async (req, res) => {
     const modul = req.params.modul;
     const config = PEMBAYARAN_MODUL[modul as keyof typeof PEMBAYARAN_MODUL];
     if (!config) throw notFound('Modul pembayaran tidak ditemukan');
     const id = req.params.id;
+    const alasan = requireText(req.body?.alasan, 'Alasan pembatalan');
+    if (alasan.length < 5) throw badRequest('Alasan pembatalan minimal 5 karakter');
+    if (alasan.length > 500) throw badRequest('Alasan pembatalan maksimal 500 karakter');
+    const userId = req.user?.id ?? null;
 
     await withTransaction(async (conn) => {
-      const transaksi = await rowsFrom(conn, `SELECT * FROM \`${config.tabel}\` WHERE id = ?`, [id]);
+      // Kunci baris transaksi: dua pembatalan bersamaan tidak bisa sama-sama lolos.
+      const transaksi = await rowsFrom(conn, `SELECT * FROM \`${config.tabel}\` WHERE id = ? FOR UPDATE`, [id]);
       const record = transaksi[0];
-      if (!record) throw notFound('Pembayaran tidak ditemukan atau sudah dibatalkan');
+      if (!record) throw notFound('Pembayaran tidak ditemukan');
+      if (record.status === 'Dibatalkan') throw conflict('Pembayaran ini sudah dibatalkan');
 
       if (config.matriks) {
         const items = parseItems(record.items);
+        // Urutan kunci baris konsisten (anti-deadlock), sama dengan jalur pembayaran.
+        items.sort((a, b) => Number(a.tahun) - Number(b.tahun) || String(a.bulan ?? a.event).localeCompare(String(b.bulan ?? b.event), undefined, { numeric: true }));
         for (const item of items) {
-          const key = config.kunci(item);
-          const matrix = await rowsFrom(
+          await kurangiDibayar(
             conn,
-            `SELECT nominal_tagihan, total_dibayar FROM \`${config.matriks}\`
-             WHERE santri_id = ? AND tahun = ? AND \`${key.field}\` = ?`,
-            [record.santri_id, key.tahun, key.value]
-          );
-          if (!matrix[0]) throw badRequest('Data matriks terkait tidak ditemukan; pembatalan dibatalkan');
-          const dibayar = Math.max(0, Number(matrix[0].total_dibayar) - Number(item.nominal));
-          const tagihan = Number(matrix[0].nominal_tagihan);
-          await conn.execute(
-            `UPDATE \`${config.matriks}\` SET total_dibayar = ?, status = ?
-             WHERE santri_id = ? AND tahun = ? AND \`${key.field}\` = ?`,
-            [dibayar, statusDari(tagihan, dibayar), record.santri_id, key.tahun, key.value] as any[]
+            config.matriks,
+            { santriId: String(record.santri_id), tahun: config.tahun(item), nilai: config.nilai(item) },
+            Number(item.nominal),
+            config.label(item)
           );
         }
       }
 
-      const kas = await rowsFrom(conn, 'SELECT id FROM buku_kas WHERE sumber_modul = ? AND sumber_ref_id = ?', [modul, id]);
-      if (!kas[0]) throw badRequest('Entri kas terkait tidak ditemukan; pembatalan dibatalkan');
-      await conn.execute('DELETE FROM buku_kas WHERE sumber_modul = ? AND sumber_ref_id = ?', [modul, id]);
-      await conn.execute(`DELETE FROM \`${config.tabel}\` WHERE id = ?`, [id]);
+      // Entri kas asli dibiarkan; pembalik dicatat sebagai entri baru.
+      await buatPembalikKas(conn, modul, id, alasan, userId, tanggalWibHariIni());
+
+      const [result] = await conn.execute(
+        `UPDATE \`${config.tabel}\`
+         SET status = 'Dibatalkan', dibatalkan_at = NOW(), dibatalkan_oleh = ?, alasan_batal = ?
+         WHERE id = ? AND status = 'Aktif'`,
+        [userId, alasan, id]
+      );
+      if ((result as { affectedRows: number }).affectedRows !== 1) {
+        throw conflict('Pembayaran ini sudah dibatalkan');
+      }
 
       await logActivity(
         {
           modul: config.modulAudit,
           aksi: 'Pembatalan',
-          deskripsi: `Membatalkan pembayaran ${config.kategori} ${String(record.nama_pembayar || record.santri_nama || '')}`,
+          deskripsi: `Membatalkan pembayaran ${config.kategori} ${String(record.nama_pembayar || record.santri_nama || '')} (${String(record.nomor_kuitansi || id)}): ${alasan}`,
           ref_id: id,
-          userId: req.user?.id,
+          userId,
         },
         conn
       );
@@ -494,7 +509,7 @@ pembayaranRoutes.get(
   '/riwayat',
   requireAuth,
   asyncHandler(async (req, res) => {
-    const modul = req.params.modul || String(req.query.modul || 'syahriyah');
+    const modul = String(req.query.modul || 'syahriyah');
     const config = PEMBAYARAN_MODUL[modul as keyof typeof PEMBAYARAN_MODUL];
     if (!config) throw notFound('Modul pembayaran tidak ditemukan');
     const tahun = Number(req.query.tahun) || new Date().getFullYear();

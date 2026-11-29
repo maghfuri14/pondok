@@ -125,14 +125,29 @@ Dokumen ini merangkum perubahan logika bisnis terhadap versi awal, dan mana yang
 - Smoke test mencakup siklus penuh: tagihan 300rb → 200rb → kembali 300rb.
 
 ## Belum dikerjakan / di luar cakupan
-- (Fitur pembatalan pembayaran sudah dibuat — lihat §10.)
+- Mode lokal (localStorage, `src/lib/*Service.ts`) masih memakai logika terpisah: pembatalan di mode lokal menghapus data dan belum mengenal alasan. Produksi (mode API) memakai server sebagai satu-satunya sumber kebenaran. Mode lokal hanya untuk demo.
 - Cek konfirmasi bendahara, template kuitansi A5 dan thermal, editor kop surat, backup otomatis dan manual, dan alur desain UI dari PRD.
 - Modul Dashboard, Laporan (tampilan), Kilatan (tampilan), dan Iuran (tampilan) belum ditelaah baris per baris.
-- Kontrol akses masih di sisi klien dan data masih di localStorage. Keduanya perlu backend sebelum dipakai dengan data keuangan nyata.
-- Risiko multi-tab: operasi baca-ubah-tulis tanpa kunci bisa saling menimpa.
+- Risiko multi-tab di mode lokal: operasi baca-ubah-tulis tanpa kunci bisa saling menimpa.
 - `bun.lock` perlu diperbarui dengan `bun install` karena dependensi `react-is` ditambahkan.
+- Constraint CHECK di database untuk nominal > 0 pada kas dan transaksi belum dipasang (lihat revisi §17).
+
+## 17. Revisi disiplin keuangan (final 2026-11)
+Keputusan pemilik sistem: pembatalan memakai entri pembalik, kelebihan bayar ditolak, dan hanya `super_admin` yang boleh membatalkan.
+- **Pembayaran atomik.** Syahriyah dan kilatan memperbarui `total_dibayar` dengan satu `UPDATE` bersyarat (`total + bayar <= tagihan`), sehingga dua pembayaran bersamaan tidak saling menimpa. Baris matriks dikunci dalam urutan konsisten untuk menghindari deadlock.
+- **Pembatalan lunak.** Transaksi tidak dihapus: status menjadi `Dibatalkan` (dengan waktu, pembatal, dan alasan minimal 5 karakter). Kas asli tetap ada dan dibalik dengan entri pembalik (`buku_kas.pembalik_dari_id`, UNIQUE: satu pembalik per entri). Hanya `super_admin` yang boleh membatalkan; pembatalan ganda ditolak (409). Entri pembalik tidak bisa diubah atau dihapus dari menu Kas.
+- **Keringanan.** Ditolak (409) bila tagihan baru lebih kecil dari yang sudah dibayar. Pencabutan selalu memulihkan bulan dari `snapshot` mulai bulan pencabutan sampai akhir periode, termasuk bulan yang belum mulai. Bulan pencabutan dihitung server (WIB) bila klien tidak mengirim `dariBulan`. Keringanan yang sudah berakhir menghasilkan 409 agar riwayat tidak hilang diam-diam.
+- **Audit tidak dipangkas.** `activity_log` tidak lagi dibatasi 500 entri di database.
+- **Iuran tambahan dari master.** Nominal diambil dari tabel `iuran_tambahan`; nominal kiriman yang berbeda ditolak (409) dan tipe harus sesuai modul (Syahriyah/Kilatan/Keduanya).
+- **Validasi kas manual.** Tanggal kalender, nominal bilangan bulat > 0, jenis, dan kategori harus terdaftar di `kategori_kas`. Kategori sistem (Syahriyah, Kilatan, Iuran, Pembalikan) tidak bisa dipakai untuk entri manual. Perubahan kas dicatat dengan nilai lama dan baru. Undo penghapusan mempertahankan id asli.
+- **Laporan.** Iuran yang dibatalkan tidak dihitung. Laporan iuran memakai tahun periode bila ada, bukan tahun bayar.
+- **Rekonsiliasi.** `GET /api/laporan/rekonsiliasi` memeriksa setiap transaksi terhadap kasnya, pembalik untuk transaksi batal, entri kas yatim, dan total matriks terhadap item transaksi aktif. Mengembalikan `ok` dan daftar masalah. Hanya membaca.
+- **Migrasi.** Urutan `ALTER` keringanan diperbaiki (sebelumnya instalasi baru gagal). Kolom pembatalan ditambahkan dengan `IF NOT EXISTS`.
+
+Verifikasi: `server/tests/smoke.mjs` (end-to-end ke MariaDB 10.11, database kosong) dan `server/tests/konkurensi.ts` (uji deterministik; pola lama menghasilkan 200.000 untuk dua pembayaran 200.000, pola baru benar 20 dari 20 ronde).
 
 ## Verifikasi
 - `tsc --noEmit`: lolos.
 - `vite build`: lolos.
+- 71 uji frontend (`npm test`) lolos.
 - 14 uji perilaku (pembayaran, rollback, penolakan data rusak, kuitansi berurutan, aturan santri, kilatan, konversi pendaftaran) lolos. Uji dijalankan sementara dan tidak disertakan dalam paket.
