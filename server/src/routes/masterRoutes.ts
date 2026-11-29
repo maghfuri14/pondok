@@ -286,13 +286,13 @@ async function sesuaikanTarifDiServer(nilai: Record<string, any>): Promise<void>
   const periodeMulai = String(nilai.periode_mulai || new Date().toISOString().slice(0, 7));
   const { withTransaction } = await import('../db');
   await withTransaction(async (conn) => {
-    const santriRows = await conn.query('SELECT id, kategori FROM santri');
+    const [santriRows] = await conn.query('SELECT id, kategori FROM santri');
     const kategoriById = new Map<string, string>();
     (santriRows as Rows).forEach((s) => kategoriById.set(String(s.id), String(s.kategori)));
 
-    const waiverRows = await conn.query('SELECT * FROM keringanan_syahriyah');
+    const [waiverRows] = await conn.query('SELECT * FROM keringanan_syahriyah');
     const waivers = waiverRows as Rows;
-    const matrixRows = await conn.query('SELECT id, santri_id, tahun, bulan, total_dibayar FROM syahriyah_bulan');
+    const [matrixRows] = await conn.query('SELECT id, santri_id, tahun, bulan, total_dibayar FROM syahriyah_bulan');
 
     for (const row of matrixRows as Rows) {
       const ym = `${String(row.tahun)}-${String(row.bulan).padStart(2, '0')}`;
