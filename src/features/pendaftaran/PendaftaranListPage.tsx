@@ -1,8 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import {
   UserPlus,
-  Search,
-  RotateCcw,
   CheckCircle,
   XCircle,
   Eye,
@@ -17,6 +15,15 @@ import { KonversiModal } from './KonversiModal';
 import { showToast } from '../../components/ui/Toast';
 import { authStore, AuthUser } from '../../store/authStore';
 import { useNavigate } from 'react-router-dom';
+import { DataTableToolbar, type FilterOption } from '../../components/ui/DataTableToolbar';
+
+const FILTER_OPTIONS: FilterOption[] = [
+  {
+    key: 'status',
+    title: 'Status',
+    options: ['Baru', 'Diterima', 'Ditolak', 'Menjadi Santri'],
+  },
+];
 
 export const PendaftaranListPage: React.FC = () => {
   const navigate = useNavigate();
@@ -123,51 +130,14 @@ export const PendaftaranListPage: React.FC = () => {
         )}
       </div>
 
-      {/* Filter Bar */}
-      <div className="bg-white border border-[#E2E8F0] rounded-xl p-4 shadow-xs">
-        <div className="grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-4 gap-3 items-center">
-          {/* Search Input */}
-          <div className="sm:col-span-2 relative">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Cari nama calon, wali, atau no. HP..."
-              className="w-full pl-9 pr-4 py-2 text-sm border border-slate-200 rounded-lg outline-none focus:border-[#059669] focus:ring-1 focus:ring-[#059669] bg-white text-[#0F172A]"
-            />
-          </div>
-
-          {/* Status Dropdown */}
-          <div>
-            <select
-              value={filterStatus}
-              onChange={(e) => setFilterStatus(e.target.value)}
-              className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg outline-none focus:border-[#059669] focus:ring-1 focus:ring-[#059669] bg-white text-slate-700"
-            >
-              <option value="Semua">Semua Status</option>
-              <option value="Baru">Baru</option>
-              <option value="Diterima">Diterima</option>
-              <option value="Ditolak">Ditolak</option>
-              <option value="Menjadi Santri">Menjadi Santri</option>
-            </select>
-          </div>
-
-          {/* Reset Button */}
-          <div className="flex justify-start sm:justify-end">
-            <button
-              onClick={() => {
-                setSearchQuery('');
-                setFilterStatus('Semua');
-              }}
-              className="inline-flex items-center gap-1.5 px-3 py-2 text-sm text-slate-500 hover:text-slate-800 transition-colors rounded-lg hover:bg-slate-100"
-            >
-              <RotateCcw className="w-3.5 h-3.5" />
-              <span>Reset</span>
-            </button>
-          </div>
-        </div>
-      </div>
+      <DataTableToolbar
+        searchQuery={searchQuery}
+        onSearchChange={setSearchQuery}
+        activeFilters={{ status: filterStatus === 'Semua' ? '' : filterStatus }}
+        onClearFilter={() => setFilterStatus('Semua')}
+        filterOptions={FILTER_OPTIONS}
+        onApplyFilters={(filters) => setFilterStatus(filters.status || 'Semua')}
+      />
 
       {/* Main Table Card */}
       <div className="bg-white border border-[#E2E8F0] rounded-xl shadow-xs overflow-hidden">

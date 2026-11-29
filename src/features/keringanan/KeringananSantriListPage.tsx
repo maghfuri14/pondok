@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Search, SearchX, ArrowRight, Gift } from 'lucide-react';
+import { SearchX, ArrowRight, Gift, Trash2 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { Santri } from '../../types/santri';
 import { EmptyState } from '../../components/ui/EmptyState';
@@ -12,6 +12,10 @@ import { PageHeader } from '../../components/ui/PageHeader';
 import { StatusPill } from '../../components/ui/StatusPill';
 import { authStore, AuthUser } from '../../store/authStore';
 import { KeringananModal } from '../syahriyah/KeringananModal';
+import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
+import { ActivityHistory } from '../../components/ui/ActivityHistory';
+import { DataTableToolbar, type FilterOption } from '../../components/ui/DataTableToolbar';
+import { activityLogService, ActivityLogEntry } from '../../lib/activityLogService';
 
 const BULAN_NAMES = [
   'Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun',
@@ -28,17 +32,25 @@ function formatKeringananLabel(w: Pick<SyahriyahWaiver, 'jenis' | 'nominal_per_b
   return `Keringanan Rp ${(w.nominal_per_bulan || 0).toLocaleString('id-ID')}`;
 }
 
+const filterTahunOptions = (tahun: number[]): FilterOption[] => [
+  { key: 'tahun', title: 'Tahun', options: tahun.map(String) },
+];
+
 export const KeringananSantriListPage: React.FC = () => {
   const navigate = useNavigate();
   const [waivers, setWaivers] = useState<SyahriyahWaiver[]>([]);
   const [santriById, setSantriById] = useState<Record<string, Santri>>({});
   const [search, setSearch] = useState('');
+  const [filterTahun, setFilterTahun] = useState('Semua');
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
   const [isLoading, setIsLoading] = useState(true);
   const [user, setUser] = useState<AuthUser | null>(null);
   const isSuperAdmin = user?.role === 'super_admin';
   const [keringananOpen, setKeringananOpen] = useState(false);
+  const [cabutTarget, setCabutTarget] = useState<SyahriyahWaiver | null>(null);
+  const [isCabut, setIsCabut] = useState(false);
+  const [riwayatKeringanan, setRiwayatKeringanan] = useState<ActivityLogEntry[]>([]);
 
   useEffect(() => {
     authStore.getUser().then(setUser);
@@ -47,8 +59,26 @@ export const KeringananSantriListPage: React.FC = () => {
   const reloadWaivers = async () => {
     try {
       setWaivers(await waiverService.getAll());
+      setRiwayatKeringanan(
+        activityLogService.getAll().filter((e) => /keringanan/i.test(e.deskripsi))
+      );
     } catch {
       // daftar sebelumnya tetap tampil
+    }
+  };
+
+  const konfirmasiCabut = async () => {
+    if (!cabutTarget || isCabut) return;
+    setIsCabut(true);
+    try {
+      await waiverService.hapus(cabutTarget.id);
+      showToast('Keringanan dicabut. Bulan yang sudah lunas tidak berubah.', 'success');
+      await reloadWaivers();
+      setCabutTarget(null);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Gagal mencabut keringanan', 'error');
+    } finally {
+      setIsCabut(false);
     }
   };
 
@@ -58,6 +88,9 @@ export const KeringananSantriListPage: React.FC = () => {
       .then(([waiversList, santris]) => {
         if (!active) return;
         setWaivers(waiversList);
+        setRiwayatKeringanan(
+          activityLogService.getAll().filter((e) => /keringanan/i.test(e.deskripsi))
+        );
         const byId: Record<string, Santri> = {};
         santris.forEach((s) => { byId[s.id] = s; });
         setSantriById(byId);
@@ -67,10 +100,15 @@ export const KeringananSantriListPage: React.FC = () => {
     return () => { active = false; };
   }, []);
 
-  // Reset halaman saat pencarian berubah
+  // Reset halaman saat pencarian/filter berubah
   useEffect(() => {
     setCurrentPage(1);
-  }, [search]);
+  }, [search, filterTahun]);
+
+  const tahunTersedia = useMemo(
+    () => Array.from(new Set(waivers.map((w) => w.tahun))).sort((a, b) => b - a),
+    [waivers]
+  );
 
   const rows = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -80,8 +118,12 @@ export const KeringananSantriListPage: React.FC = () => {
         (santriById[a.santri_id]?.nama || a.santri_id)
           .localeCompare(santriById[b.santri_id]?.nama || b.santri_id)
       )
-      .filter((w) => !q || (santriById[w.santri_id]?.nama || '').toLowerCase().includes(q));
-  }, [waivers, santriById, search]);
+      .filter(
+        (w) =>
+          (filterTahun === 'Semua' || w.tahun === Number(filterTahun)) &&
+          (!q || (santriById[w.santri_id]?.nama || '').toLowerCase().includes(q))
+      );
+  }, [waivers, santriById, search, filterTahun]);
 
   const uniqueSantris = useMemo(
     () => new Set(waivers.map((w) => w.santri_id)).size,
@@ -108,25 +150,21 @@ export const KeringananSantriListPage: React.FC = () => {
         title="Santri dengan Keringanan"
         description={`${waivers.length} santri mendapat keringanan Syahriyah`}
         actions={
-          <>
-            {isSuperAdmin && (
-              <Button variant="primary" leftIcon={<Gift className="w-4 h-4" />} onClick={() => setKeringananOpen(true)}>
-                Berikan Keringanan
-              </Button>
-            )}
-            <div className="relative">
-              <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-              <input
-                type="text"
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                placeholder="Cari santri..."
-                aria-label="Cari nama santri"
-                className="w-full sm:w-64 pl-9 pr-4 py-2 text-sm border border-slate-200 rounded-lg outline-none focus:border-[#059669] focus:ring-1 focus:ring-[#059669] bg-white text-[#0F172A]"
-              />
-            </div>
-          </>
+          isSuperAdmin ? (
+            <Button variant="primary" leftIcon={<Gift className="w-4 h-4" />} onClick={() => setKeringananOpen(true)}>
+              Berikan Keringanan
+            </Button>
+          ) : undefined
         }
+      />
+
+      <DataTableToolbar
+        searchQuery={search}
+        onSearchChange={setSearch}
+        activeFilters={{ tahun: filterTahun === 'Semua' ? '' : filterTahun }}
+        onClearFilter={() => setFilterTahun('Semua')}
+        filterOptions={filterTahunOptions(tahunTersedia)}
+        onApplyFilters={(filters) => setFilterTahun(filters.tahun || 'Semua')}
       />
 
       <div className="bg-white border border-[#E2E8F0] rounded-xl shadow-xs overflow-hidden">
@@ -140,7 +178,9 @@ export const KeringananSantriListPage: React.FC = () => {
               description={
                 waivers.length === 0
                   ? 'Santri belum mendapat keringanan syahriyah. Klik "Keringanan" di halaman Syahriyah untuk memberikannya.'
-                  : 'Cari nama santri tidak ditemukan.'
+                  : filterTahun !== 'Semua' || search.trim()
+                    ? 'Tidak ada keringanan yang cocok dengan pencarian/filter tahun tersebut.'
+                    : 'Cari nama santri tidak ditemukan.'
               }
               actionLabel={waivers.length === 0 ? 'Ke Halaman Syahriyah' : undefined}
               onAction={waivers.length === 0 ? () => navigate('/syahriyah') : undefined}
@@ -179,14 +219,27 @@ export const KeringananSantriListPage: React.FC = () => {
                         </td>
                         <td className="px-4 py-3 text-xs text-slate-600">{formatPeriode(w)}</td>
                         <td className="px-4 py-3">
-                          <button
-                            type="button"
-                            onClick={() => navigate('/syahriyah')}
-                            className="inline-flex items-center gap-1 text-xs font-medium text-[#059669] hover:underline"
-                          >
-                            Lihat
-                            <ArrowRight className="w-3 h-3" />
-                          </button>
+                          <div className="flex items-center justify-end gap-2">
+                            {isSuperAdmin && (
+                              <Button
+                                variant="secondary"
+                                size="sm"
+                                leftIcon={<Trash2 className="w-3 h-3" />}
+                                onClick={() => setCabutTarget(w)}
+                                className="!border-red-200 !bg-red-50 !text-red-600 hover:!bg-red-100 !px-2 !py-1 !text-[11px]"
+                              >
+                                Cabut
+                              </Button>
+                            )}
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => navigate('/syahriyah')}
+                              className="!px-2 !py-1 !text-[11px] !text-[#059669]"
+                            >
+                              Lihat <ArrowRight className="w-3 h-3" />
+                            </Button>
+                          </div>
                         </td>
                       </tr>
                     );
@@ -213,13 +266,27 @@ export const KeringananSantriListPage: React.FC = () => {
                       <span>•</span>
                       <span>{formatPeriode(w)}</span>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => navigate('/syahriyah')}
-                      className="inline-flex items-center gap-1 text-[11px] font-medium text-[#059669] hover:underline"
-                    >
-                      Ke Syahriyah <ArrowRight className="w-3 h-3" />
-                    </button>
+                    <div className="flex flex-wrap items-center gap-2 pt-1">
+                      {isSuperAdmin && (
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          leftIcon={<Trash2 className="w-3 h-3" />}
+                          onClick={() => setCabutTarget(w)}
+                          className="!border-red-200 !bg-red-50 !text-red-600 hover:!bg-red-100 !px-2 !py-1 !text-[11px]"
+                        >
+                          Cabut
+                        </Button>
+                      )}
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => navigate('/syahriyah')}
+                        className="!px-2 !py-1 !text-[11px] !text-[#059669]"
+                      >
+                        Ke Syahriyah <ArrowRight className="w-3 h-3" />
+                      </Button>
+                    </div>
                   </div>
                 );
               })}
@@ -248,6 +315,12 @@ export const KeringananSantriListPage: React.FC = () => {
         )}
       </div>
 
+      <ActivityHistory
+        title="Riwayat Keringanan"
+        entries={riwayatKeringanan}
+        emptyText="Belum ada riwayat pemberian atau pencabutan keringanan."
+      />
+
       {isSuperAdmin && (
         <KeringananModal
           isOpen={keringananOpen}
@@ -256,6 +329,16 @@ export const KeringananSantriListPage: React.FC = () => {
           tahun={new Date().getFullYear()}
         />
       )}
+
+      <ConfirmDialog
+        isOpen={Boolean(cabutTarget)}
+        title="Cabut keringanan"
+        message={`Cabut keringanan ${santriById[cabutTarget?.santri_id || '']?.nama || 'santri ini'} untuk ${cabutTarget ? formatPeriode(cabutTarget) : ''}? Histori bulan yang sudah lunas tidak akan diubah.`}
+        confirmLabel={isCabut ? 'Mencabut...' : 'Ya, Cabut'}
+        variant="danger"
+        onConfirm={konfirmasiCabut}
+        onClose={() => { if (!isCabut) setCabutTarget(null); }}
+      />
     </div>
   );
 };

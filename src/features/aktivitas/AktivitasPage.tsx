@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { History, RotateCcw, Search, SearchX } from 'lucide-react';
+import { History, SearchX } from 'lucide-react';
 import {
   ACTIVITY_LOG_KEY,
   ActivityLogEntry,
@@ -8,6 +8,7 @@ import {
 } from '../../lib/activityLogService';
 import { EmptyState } from '../../components/ui/EmptyState';
 import { showToast } from '../../components/ui/Toast';
+import { DataTableToolbar, type FilterOption } from '../../components/ui/DataTableToolbar';
 
 const MODUL_OPTIONS: Array<ActivityModul | 'Semua'> = [
   'Semua',
@@ -19,6 +20,14 @@ const MODUL_OPTIONS: Array<ActivityModul | 'Semua'> = [
   'Kas',
   'Pengaturan',
   'Sistem',
+];
+
+const FILTER_OPTIONS: FilterOption[] = [
+  {
+    key: 'modul',
+    title: 'Modul',
+    options: MODUL_OPTIONS.filter((m) => m !== 'Semua'),
+  },
 ];
 
 const AKSI_STYLE: Record<string, string> = {
@@ -107,46 +116,16 @@ export const AktivitasPage: React.FC = () => {
         </button>
       </div>
 
-      {/* Filter bar */}
-      <div className="bg-white border border-[#E2E8F0] rounded-xl p-4 shadow-xs">
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 items-center">
-          <div className="sm:col-span-2 relative">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-            <input
-              type="text"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Cari deskripsi, modul, aksi, atau user..."
-              className="w-full pl-9 pr-4 py-2 text-sm border border-slate-200 rounded-lg outline-none focus:border-[#059669] focus:ring-1 focus:ring-[#059669] bg-white text-[#0F172A]"
-            />
-          </div>
-
-          <div>
-            <select
-              value={filterModul}
-              onChange={(e) => setFilterModul(e.target.value as ActivityModul | 'Semua')}
-              className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg outline-none focus:border-[#059669] focus:ring-1 focus:ring-[#059669] bg-white text-slate-700"
-            >
-              {MODUL_OPTIONS.map((m) => (
-                <option key={m} value={m}>
-                  {m === 'Semua' ? 'Semua Modul' : m}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div className="flex justify-start sm:justify-end">
-            <button
-              type="button"
-              onClick={resetFilter}
-              className="inline-flex items-center gap-1.5 px-3 py-2 text-sm text-slate-500 hover:text-slate-800 transition-colors rounded-lg hover:bg-slate-100"
-            >
-              <RotateCcw className="w-3.5 h-3.5" />
-              <span>Reset</span>
-            </button>
-          </div>
-        </div>
-      </div>
+      <DataTableToolbar
+        searchQuery={search}
+        onSearchChange={setSearch}
+        activeFilters={{ modul: filterModul === 'Semua' ? '' : filterModul }}
+        onClearFilter={() => setFilterModul('Semua')}
+        filterOptions={FILTER_OPTIONS}
+        onApplyFilters={(filters) =>
+          setFilterModul((filters.modul || 'Semua') as ActivityModul | 'Semua')
+        }
+      />
 
       <div className="bg-white border border-[#E2E8F0] rounded-xl shadow-xs overflow-hidden">
         {filtered.length === 0 ? (

@@ -68,6 +68,7 @@ function mapKas(row: Row): Row {
     kategori_nama: row.kategori_nama,
     nominal: Number(row.nominal),
     ...(row.keterangan ? { keterangan: row.keterangan } : {}),
+    ...(row.bukti ? { bukti: String(row.bukti) } : {}),
     ...(row.sumber_modul
       ? { sumber: { modul: row.sumber_modul, ref_id: row.sumber_ref_id } }
       : {}),

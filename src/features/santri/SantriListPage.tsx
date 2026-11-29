@@ -3,9 +3,6 @@ import { useNavigate } from 'react-router-dom';
 import {
   Plus,
   Upload,
-  Search,
-  RotateCcw,
-  ChevronDown,
   ArrowUp,
   ArrowDown,
   Eye,
@@ -24,10 +21,15 @@ import { SantriFormModal } from './SantriFormModal';
 import { ImportSantriModal } from './ImportSantriModal';
 import { StatusToggleConfirmModal } from './StatusToggleConfirmModal';
 import { showToast } from '../../components/ui/Toast';
-import { ResponsiveFilterSheet } from '../../components/ui/ResponsiveFilterSheet';
 import { SantriAvatar } from '../../components/ui/SantriAvatar';
+import { DataTableToolbar, type FilterOption } from '../../components/ui/DataTableToolbar';
 import { authStore, AuthUser } from '../../store/authStore';
 import { santriService } from '../../lib/santriService';
+
+const FILTER_OPTIONS: FilterOption[] = [
+  { key: 'kategori', title: 'Kategori', options: ['Mukim', 'Nduduk', 'Kilatan'] },
+  { key: 'status', title: 'Status', options: ['Aktif', 'Tidak Aktif'] },
+];
 
 export const SantriListPage: React.FC = () => {
   const navigate = useNavigate();
@@ -71,12 +73,9 @@ export const SantriListPage: React.FC = () => {
   // Modal states
   const [modalOpen, setModalOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
-  const [draftFilterKategori, setDraftFilterKategori] = useState(filterKategori);
-  const [draftFilterStatus, setDraftFilterStatus] = useState(filterStatus);
   const [selectedSantriId, setSelectedSantriId] = useState<string | null>(null);
   const [deleteConfirmSantri, setDeleteConfirmSantri] = useState<{ id: string; nama: string } | null>(null);
   const [openActionMenuId, setOpenActionMenuId] = useState<string | null>(null);
-  const activeFilterCount = Number(filterKategori !== 'Semua') + Number(filterStatus !== 'Semua');
 
   const handleConfirmDelete = async () => {
     if (!deleteConfirmSantri) return;
@@ -142,111 +141,23 @@ export const SantriListPage: React.FC = () => {
         )}
       </div>
 
-      {/* Filter Bar */}
-      <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-2.5 shadow-xs sm:p-3 lg:bg-white lg:p-4">
-        <div className="grid grid-cols-[minmax(0,1fr)_auto_40px] items-center gap-2 lg:grid-cols-5 lg:gap-3">
-          {/* Search Input */}
-          <div className="relative lg:col-span-2">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Cari NIS, nama, wali..."
-              className="h-10 w-full rounded-lg border border-slate-200 bg-white pl-9 pr-3 text-sm text-[#0F172A] outline-none focus:border-[#059669] focus:ring-1 focus:ring-[#059669] sm:h-11"
-            />
-          </div>
-
-          {/* Kategori Dropdown */}
-          <div className="relative hidden min-w-0 lg:block">
-            <select
-              value={filterKategori}
-              onChange={(e) => setFilterKategori(e.target.value)}
-              className="h-10 w-full min-w-0 appearance-none rounded-lg border border-slate-200 bg-white py-2 pl-2 pr-6 text-xs text-slate-700 outline-none focus:border-[#059669] focus:ring-1 focus:ring-[#059669] sm:h-11 sm:px-3 sm:pr-8 sm:text-sm"
-            >
-              <option value="Semua">Semua Kategori</option>
-              <option value="Mukim">Mukim</option>
-              <option value="Nduduk">Nduduk</option>
-              <option value="Kilatan">Kilatan</option>
-            </select>
-            <ChevronDown aria-hidden="true" className="pointer-events-none absolute right-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400 sm:right-2.5" />
-          </div>
-
-          {/* Status Dropdown */}
-          <div className="relative hidden min-w-0 lg:block">
-            <select
-              value={filterStatus}
-              onChange={(e) => setFilterStatus(e.target.value)}
-              className="h-10 w-full min-w-0 appearance-none rounded-lg border border-slate-200 bg-white py-2 pl-2 pr-6 text-xs text-slate-700 outline-none focus:border-[#059669] focus:ring-1 focus:ring-[#059669] sm:h-11 sm:px-3 sm:pr-8 sm:text-sm"
-            >
-              <option value="Semua">Semua Status</option>
-              <option value="Aktif">Aktif</option>
-              <option value="Tidak Aktif">Tidak Aktif</option>
-            </select>
-            <ChevronDown aria-hidden="true" className="pointer-events-none absolute right-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400 sm:right-2.5" />
-          </div>
-
-          <ResponsiveFilterSheet
-            title="Filter Santri"
-            description="Pilih kategori dan status santri"
-            activeFilterCount={activeFilterCount}
-            onOpen={() => {
-              setDraftFilterKategori(filterKategori);
-              setDraftFilterStatus(filterStatus);
-            }}
-            onApply={() => {
-              setFilterKategori(draftFilterKategori);
-              setFilterStatus(draftFilterStatus);
-            }}
-          >
-            <label className="block space-y-2 text-sm font-medium text-slate-700">
-              Kategori
-              <span className="relative block">
-                <select
-                  value={draftFilterKategori}
-                  onChange={(event) => setDraftFilterKategori(event.target.value)}
-                  className="h-12 w-full appearance-none rounded-xl border border-slate-200 bg-white px-3 pr-10 text-base text-slate-800 outline-none focus:border-[#059669] focus:ring-1 focus:ring-[#059669]"
-                >
-                  <option value="Semua">Semua Kategori</option>
-                  <option value="Mukim">Mukim</option>
-                  <option value="Nduduk">Nduduk</option>
-                  <option value="Kilatan">Kilatan</option>
-                </select>
-                <ChevronDown aria-hidden="true" className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-              </span>
-            </label>
-
-            <label className="block space-y-2 text-sm font-medium text-slate-700">
-              Status
-              <span className="relative block">
-                <select
-                  value={draftFilterStatus}
-                  onChange={(event) => setDraftFilterStatus(event.target.value)}
-                  className="h-12 w-full appearance-none rounded-xl border border-slate-200 bg-white px-3 pr-10 text-base text-slate-800 outline-none focus:border-[#059669] focus:ring-1 focus:ring-[#059669]"
-                >
-                  <option value="Semua">Semua Status</option>
-                  <option value="Aktif">Aktif</option>
-                  <option value="Tidak Aktif">Tidak Aktif</option>
-                </select>
-                <ChevronDown aria-hidden="true" className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-              </span>
-            </label>
-          </ResponsiveFilterSheet>
-
-          {/* Reset Button */}
-          <div className="flex justify-end lg:col-span-1">
-            <button
-              type="button"
-              onClick={resetFilter}
-              aria-label="Reset filter"
-              title="Reset filter"
-              className="inline-flex h-10 w-10 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-500 transition-colors hover:border-red-200 hover:bg-red-50 hover:text-red-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-300 sm:h-11 sm:w-11 lg:border-transparent lg:bg-transparent"
-            >
-              <RotateCcw className="h-4 w-4" />
-            </button>
-          </div>
-        </div>
-      </div>
+      <DataTableToolbar
+        searchQuery={searchQuery}
+        onSearchChange={setSearchQuery}
+        activeFilters={{
+          kategori: filterKategori === 'Semua' ? '' : filterKategori,
+          status: filterStatus === 'Semua' ? '' : filterStatus,
+        }}
+        onClearFilter={(key) => {
+          if (key === 'kategori') setFilterKategori('Semua');
+          if (key === 'status') setFilterStatus('Semua');
+        }}
+        filterOptions={FILTER_OPTIONS}
+        onApplyFilters={(filters) => {
+          setFilterKategori(filters.kategori || 'Semua');
+          setFilterStatus(filters.status || 'Semua');
+        }}
+      />
 
       {/* Main Table Card */}
       <div className="bg-white border border-[#E2E8F0] rounded-xl shadow-xs overflow-hidden">

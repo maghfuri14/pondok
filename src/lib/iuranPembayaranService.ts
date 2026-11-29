@@ -1,4 +1,5 @@
 import { storage } from './storage';
+import { hanyaSuperAdmin } from './authz';
 import { IuranPembayaran, TipePembayarIuran } from '../types/iuranPembayaran';
 import { MasterIuran } from '../types/pengaturan';
 import { masterIuranService } from './pengaturanService';
@@ -195,6 +196,7 @@ export const iuranPembayaranService = {
    * Jika salah satu langkah gagal, seluruh perubahan dikembalikan.
    */
   async batalkanPembayaran(recordId: string, _alasan?: string): Promise<void> {
+    hanyaSuperAdmin('membatalkan pembayaran iuran');
     const transaksi = readAll();
     const record = transaksi.find((r) => r.id === recordId);
     if (!record) throw new Error('Pembayaran iuran tidak ditemukan atau sudah dibatalkan');

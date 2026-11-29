@@ -1,4 +1,5 @@
 import { storage } from './storage';
+import { hanyaSuperAdmin } from './authz';
 import { readJsonStrict } from './core';
 import { apiRequest, isApiMode } from './apiClient';
 import { syncFromApi } from './apiCache';
@@ -180,6 +181,7 @@ export const waiverService = {
    * tanpa menyentuh nominal/status bulan sebelumnya.
    */
   async hapus(id: string, dariBulan?: number): Promise<void> {
+    if (!isApiMode()) hanyaSuperAdmin('mencabut keringanan');
     if (isApiMode()) {
       await apiRequest(`/api/keringanan/${id}`, {
         method: 'DELETE',

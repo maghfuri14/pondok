@@ -9,6 +9,8 @@ export interface Kas {
   kategori_nama: string; // Contoh: Listrik, Donasi, ATK, Konsumsi, Perbaikan, Lainnya
   nominal: number;
   keterangan?: string;
+  /** Bukti transaksi opsional berupa data URL gambar yang sudah dikompresi. */
+  bukti?: string;
   /** Diisi jika entri berasal dari pembayaran. Entri ber-sumber tidak bisa diedit/dihapus langsung. */
   sumber?: { modul: SumberKas; ref_id: string };
   created_at: string;

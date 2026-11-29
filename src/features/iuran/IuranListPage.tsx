@@ -2,7 +2,6 @@ import { todayLocal, currentYmLocal } from '../../lib/core';
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   Plus,
-  Search,
   X,
   HandCoins,
   User,
@@ -24,6 +23,10 @@ import { showToast } from '../../components/ui/Toast';
 import { authStore, AuthUser } from '../../store/authStore';
 import { StrukPembayaranCard, StrukData } from '../../components/ui/StrukPembayaranCard';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
+import { ActivityHistory } from '../../components/ui/ActivityHistory';
+import { Pagination } from '../../components/ui/Pagination';
+import { DataTableToolbar, type FilterOption } from '../../components/ui/DataTableToolbar';
+import { activityLogService, ActivityLogEntry } from '../../lib/activityLogService';
 
 function todayISO(): string {
   return todayLocal();
@@ -71,11 +74,16 @@ const IuranListPage: React.FC = () => {
   const [santriList, setSantriList] = useState<Santri[]>([]);
   const [search, setSearch] = useState('');
   const [filterIuran, setFilterIuran] = useState('Semua');
+  const [filterTahun, setFilterTahun] = useState('Semua');
+  const [filterMetode, setFilterMetode] = useState('Semua');
+  const [currentPage, setCurrentPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [savedStrukData, setSavedStrukData] = useState<StrukData | null>(null);
   const [cancelTarget, setCancelTarget] = useState<IuranPembayaran | null>(null);
   const [isCancelling, setIsCancelling] = useState<boolean>(false);
+  const [riwayatIuran, setRiwayatIuran] = useState<ActivityLogEntry[]>([]);
 
   // Form
   const [iuranId, setIuranId] = useState('');
@@ -98,6 +106,7 @@ const IuranListPage: React.FC = () => {
   const load = async () => {
     setList(await iuranPembayaranService.getAll());
     setMasterList(await getMasterIuranAktif());
+    setRiwayatIuran(activityLogService.getAll().filter((e) => e.modul === 'Iuran'));
   };
 
   useEffect(() => {
@@ -108,10 +117,33 @@ const IuranListPage: React.FC = () => {
       .catch(() => showToast('Gagal memuat daftar santri', 'error'));
   }, []);
 
+  const tahunTersedia = useMemo(
+    () =>
+      Array.from(
+        new Set(
+          list
+            .map((r) => String(r.tanggal_bayar || '').slice(0, 4))
+            .filter((tahun) => /^\d{4}$/.test(tahun))
+        )
+      ).sort().reverse(),
+    [list]
+  );
+
+  const metodeTersedia = useMemo(
+    () => Array.from(new Set(list.map((r) => r.metode).filter(Boolean))).sort(),
+    [list]
+  );
+
   const filtered = useMemo(() => {
     let rows = list;
     if (filterIuran !== 'Semua') {
-      rows = rows.filter((r) => r.iuran_id === filterIuran);
+      rows = rows.filter((r) => r.iuran_nama === filterIuran);
+    }
+    if (filterTahun !== 'Semua') {
+      rows = rows.filter((r) => String(r.tanggal_bayar || '').startsWith(filterTahun));
+    }
+    if (filterMetode !== 'Semua') {
+      rows = rows.filter((r) => r.metode === filterMetode);
     }
     if (search.trim()) {
       const q = search.trim().toLowerCase();
@@ -123,7 +155,23 @@ const IuranListPage: React.FC = () => {
       );
     }
     return rows;
-  }, [list, filterIuran, search]);
+  }, [list, filterIuran, filterTahun, filterMetode, search]);
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [search, filterIuran, filterTahun, filterMetode]);
+
+  const totalPages = Math.ceil(filtered.length / pageSize) || 1;
+  const paginated = useMemo(
+    () => filtered.slice((currentPage - 1) * pageSize, currentPage * pageSize),
+    [filtered, currentPage, pageSize]
+  );
+  const startItem = filtered.length === 0 ? 0 : (currentPage - 1) * pageSize + 1;
+  const endItem = Math.min(currentPage * pageSize, filtered.length);
+
+  useEffect(() => {
+    setCurrentPage((p) => Math.min(p, totalPages));
+  }, [totalPages]);
 
   const filteredSantri = useMemo(() => {
     const q = santriSearch.trim().toLowerCase();
@@ -310,49 +358,30 @@ const IuranListPage: React.FC = () => {
         )}
       </div>
 
-      <div className="bg-white border border-[#E2E8F0] rounded-xl p-4 shadow-xs">
-        <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
-          <div className="relative sm:col-span-2">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-            <input
-              type="text"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Cari nama pembayar / program iuran..."
-              className="w-full pl-9 pr-3 py-2 text-sm border border-slate-200 rounded-lg outline-none focus:border-[#059669] focus:ring-1 focus:ring-[#059669]"
-            />
-          </div>
-          <select
-            value={filterIuran}
-            onChange={(e) => setFilterIuran(e.target.value)}
-            className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg outline-none focus:border-[#059669] bg-white cursor-pointer"
-          >
-            <option value="Semua">Semua Program</option>
-            {masterList.map((m) => (
-              <option key={m.id} value={m.id}>
-                {m.nama}
-              </option>
-            ))}
-          </select>
-          <button
-            type="button"
-            onClick={() => {
-              setSearch('');
-              setFilterIuran('Semua');
-            }}
-            className="px-3 py-2 text-xs text-slate-600 hover:bg-slate-100 border border-slate-200 rounded-lg transition-colors"
-          >
-            Reset
-          </button>
-        </div>
-      </div>
-
-      <div className="flex items-center justify-between text-xs text-slate-500 px-1">
-        <span>{filtered.length} transaksi</span>
-        <span>
-          Total: <strong className="text-slate-800 font-mono">{formatRupiah(totalFiltered)}</strong>
-        </span>
-      </div>
+      <DataTableToolbar
+        searchQuery={search}
+        onSearchChange={setSearch}
+        activeFilters={{
+          program: filterIuran === 'Semua' ? '' : filterIuran,
+          tahun: filterTahun === 'Semua' ? '' : filterTahun,
+          metode: filterMetode === 'Semua' ? '' : filterMetode,
+        }}
+        onClearFilter={(key) => {
+          if (key === 'program') setFilterIuran('Semua');
+          if (key === 'tahun') setFilterTahun('Semua');
+          if (key === 'metode') setFilterMetode('Semua');
+        }}
+        filterOptions={[
+          { key: 'program', title: 'Program', options: masterList.map((m) => m.nama) },
+          { key: 'tahun', title: 'Tahun', options: tahunTersedia },
+          { key: 'metode', title: 'Metode', options: metodeTersedia },
+        ] as FilterOption[]}
+        onApplyFilters={(filters) => {
+          setFilterIuran(filters.program || 'Semua');
+          setFilterTahun(filters.tahun || 'Semua');
+          setFilterMetode(filters.metode || 'Semua');
+        }}
+      />
 
       <div className="bg-white border border-[#E2E8F0] rounded-xl shadow-xs overflow-hidden">
         <div className="hidden md:block overflow-x-auto">
@@ -379,7 +408,7 @@ const IuranListPage: React.FC = () => {
                   </td>
                 </tr>
               ) : (
-                filtered.map((r) => (
+                paginated.map((r) => (
                   <tr key={r.id} className="hover:bg-slate-50/70">
                     <td className="px-4 py-3 whitespace-nowrap text-slate-700">{r.tanggal_bayar}</td>
                     <td className="px-4 py-3 font-medium text-slate-900">{r.iuran_nama}</td>
@@ -433,7 +462,7 @@ const IuranListPage: React.FC = () => {
               Belum ada pembayaran iuran.
             </div>
           ) : (
-            filtered.map((r) => (
+            paginated.map((r) => (
               <div key={r.id} className="p-4 space-y-2">
                 <div className="flex items-start justify-between gap-3">
                   <div>
@@ -471,7 +500,33 @@ const IuranListPage: React.FC = () => {
             ))
           )}
         </div>
+
+        <div className="p-4 border-t border-[#E2E8F0] flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-slate-600 bg-slate-50/50">
+          <div>
+            Menampilkan <span className="font-semibold text-[#0F172A]">{startItem}-{endItem}</span> dari{' '}
+            <span className="font-semibold text-[#0F172A]">{filtered.length}</span> transaksi · Total{' '}
+            <span className="font-semibold font-mono text-[#0F172A]">{formatRupiah(totalFiltered)}</span>
+          </div>
+
+          <Pagination
+            currentPage={currentPage}
+            pageSize={pageSize}
+            totalItems={filtered.length}
+            label="transaksi iuran"
+            onPageChange={setCurrentPage}
+            onPageSizeChange={(size) => {
+              setPageSize(size);
+              setCurrentPage(1);
+            }}
+          />
+        </div>
       </div>
+
+      <ActivityHistory
+        title="Riwayat Transaksi Iuran"
+        entries={riwayatIuran}
+        emptyText="Belum ada riwayat transaksi iuran."
+      />
 
       {/* Modal Catat Pembayaran */}
       {isModalOpen && (

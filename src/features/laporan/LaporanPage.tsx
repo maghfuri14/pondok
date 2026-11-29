@@ -2,7 +2,6 @@ import React, { useState, useEffect } from 'react';
 import {
   FileText,
   Download,
-  Search,
   Wallet,
   Users,
   CreditCard,
@@ -43,6 +42,7 @@ import { Button } from '../../components/ui/Button';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
 import { StatusPill, StatusTone } from '../../components/ui/StatusPill';
 import { EmptyState } from '../../components/ui/EmptyState';
+import { DataTableToolbar, type FilterOption as ToolbarFilterOption } from '../../components/ui/DataTableToolbar';
 import { exportFotoDanDataSantri } from '../../lib/exportFotoSantri';
 import { santriService } from '../../lib/santriService';
 import { selectedItems, toggleSelectAll, toggleSelected } from '../../lib/bulkSelection';
@@ -72,37 +72,16 @@ const labelPeriodeIuran = (j: JenisPeriodeIuran): string => {
   return 'Tahunan';
 };
 
-const SELECT_CLASS =
-  'block w-auto min-w-[110px] max-w-full rounded border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 outline-none';
-
 interface FilterOption {
   value: string;
   label: string;
 }
 
-/** Select filter laporan tanpa label tampilan (tetap accessible via aria-label). */
-const FilterField: React.FC<{
-  label: string;
-  value: string;
-  onChange: (value: string) => void;
-  options: FilterOption[];
-}> = ({ label, value, onChange, options }) => (
-  <div className="shrink-0">
-    <select
-      value={value}
-      onChange={(e) => onChange(e.target.value)}
-      className={SELECT_CLASS}
-      aria-label={label}
-      title={label}
-    >
-      {options.map((opt) => (
-        <option key={opt.value} value={opt.value}>
-          {opt.label}
-        </option>
-      ))}
-    </select>
-  </div>
-);
+const labelOpsi = (options: FilterOption[], value: string): string =>
+  options.find((option) => option.value === value)?.label || value;
+
+const nilaiOpsi = (options: FilterOption[], label: string): string =>
+  options.find((option) => option.label === label)?.value || 'Semua';
 
 /** Sinkron dengan KategoriSantri ('Mukim' | 'Nduduk' | 'Kilatan'). */
 const KATEGORI_OPTIONS: FilterOption[] = [
@@ -218,17 +197,6 @@ export const LaporanPage: React.FC = () => {
   useEffect(() => {
     loadActiveTabData();
   }, [activeTab, tahun, bulan, jenisKeuangan, kategoriSantri, statusSantri, statusPendaftaran, filterIuran]);
-
-  const handleResetFilter = () => {
-    setTahun(currentYear);
-    setBulan('Semua');
-    setJenisKeuangan('Semua');
-    setKategoriSantri('Semua');
-    setStatusSantri('Semua');
-    setStatusPendaftaran('Semua');
-    setFilterIuran('Semua');
-    setSearchQuery('');
-  };
 
   // --- Pencarian (search) untuk data tab laporan ---
   const normalizedQuery = searchQuery.trim().toLowerCase();
@@ -996,6 +964,96 @@ export const LaporanPage: React.FC = () => {
     return <StatusPill tone={tone[status] || 'neutral'}>{status}</StatusPill>;
   };
 
+  const tahunOptions = [currentYear - 2, currentYear - 1, currentYear, currentYear + 1].map(String);
+
+  const opsiTanpaSemua = (options: FilterOption[]) =>
+    options.filter((option) => option.value !== 'Semua').map((option) => option.label);
+
+  const toolbarFilterOptions: ToolbarFilterOption[] = [
+    { key: 'tahun', title: 'Tahun', options: tahunOptions },
+    ...(activeTab === 'keuangan'
+      ? [
+          { key: 'bulan', title: 'Bulan', options: opsiTanpaSemua(BULAN_OPTIONS) },
+          { key: 'jenis', title: 'Jenis Transaksi', options: opsiTanpaSemua(JENIS_KEUANGAN_OPTIONS) },
+        ]
+      : []),
+    ...(activeTab === 'santri' || activeTab === 'syahriyah'
+      ? [{ key: 'kategori', title: 'Kategori', options: opsiTanpaSemua(KATEGORI_OPTIONS) }]
+      : []),
+    ...(activeTab === 'santri'
+      ? [{ key: 'status', title: 'Status', options: opsiTanpaSemua(STATUS_SANTRI_OPTIONS) }]
+      : []),
+    ...(activeTab === 'pendaftaran'
+      ? [
+          { key: 'bulan', title: 'Bulan', options: opsiTanpaSemua(BULAN_OPTIONS) },
+          { key: 'status', title: 'Status', options: opsiTanpaSemua(STATUS_PENDAFTARAN_OPTIONS) },
+        ]
+      : []),
+    ...(activeTab === 'iuran'
+      ? [{ key: 'program', title: 'Program Iuran', options: masterIuranList.map((m) => m.nama) }]
+      : []),
+  ];
+
+  const toolbarActiveFilters: Record<string, string> = {
+    tahun: String(tahun),
+    ...(activeTab === 'keuangan' || activeTab === 'pendaftaran'
+      ? { bulan: bulan === 'Semua' ? '' : labelOpsi(BULAN_OPTIONS, bulan) }
+      : {}),
+    ...(activeTab === 'keuangan'
+      ? { jenis: jenisKeuangan === 'Semua' ? '' : labelOpsi(JENIS_KEUANGAN_OPTIONS, jenisKeuangan) }
+      : {}),
+    ...(activeTab === 'santri' || activeTab === 'syahriyah'
+      ? { kategori: kategoriSantri === 'Semua' ? '' : labelOpsi(KATEGORI_OPTIONS, kategoriSantri) }
+      : {}),
+    ...(activeTab === 'santri'
+      ? { status: statusSantri === 'Semua' ? '' : labelOpsi(STATUS_SANTRI_OPTIONS, statusSantri) }
+      : {}),
+    ...(activeTab === 'pendaftaran'
+      ? { status: statusPendaftaran === 'Semua' ? '' : labelOpsi(STATUS_PENDAFTARAN_OPTIONS, statusPendaftaran) }
+      : {}),
+    ...(activeTab === 'iuran'
+      ? { program: masterIuranList.find((m) => m.id === filterIuran)?.nama || '' }
+      : {}),
+  };
+
+  const clearToolbarFilter = (key: string) => {
+    if (key === 'tahun') setTahun(currentYear);
+    if (key === 'bulan') setBulan('Semua');
+    if (key === 'jenis') setJenisKeuangan('Semua');
+    if (key === 'kategori') setKategoriSantri('Semua');
+    if (key === 'status') {
+      if (activeTab === 'santri') setStatusSantri('Semua');
+      if (activeTab === 'pendaftaran') setStatusPendaftaran('Semua');
+    }
+    if (key === 'program') setFilterIuran('Semua');
+  };
+
+  const applyToolbarFilters = (filters: Record<string, string>) => {
+    setTahun(Number(filters.tahun) || currentYear);
+    if (activeTab === 'keuangan') {
+      setBulan(filters.bulan ? nilaiOpsi(BULAN_OPTIONS, filters.bulan) : 'Semua');
+      setJenisKeuangan(filters.jenis ? nilaiOpsi(JENIS_KEUANGAN_OPTIONS, filters.jenis) : 'Semua');
+    }
+    if (activeTab === 'pendaftaran') {
+      setBulan(filters.bulan ? nilaiOpsi(BULAN_OPTIONS, filters.bulan) : 'Semua');
+      setStatusPendaftaran(
+        filters.status ? nilaiOpsi(STATUS_PENDAFTARAN_OPTIONS, filters.status) : 'Semua'
+      );
+    }
+    if (activeTab === 'santri') {
+      setKategoriSantri(filters.kategori ? nilaiOpsi(KATEGORI_OPTIONS, filters.kategori) : 'Semua');
+      setStatusSantri(filters.status ? nilaiOpsi(STATUS_SANTRI_OPTIONS, filters.status) : 'Semua');
+    }
+    if (activeTab === 'syahriyah') {
+      setKategoriSantri(filters.kategori ? nilaiOpsi(KATEGORI_OPTIONS, filters.kategori) : 'Semua');
+    }
+    if (activeTab === 'iuran') {
+      setFilterIuran(
+        filters.program ? masterIuranList.find((m) => m.nama === filters.program)?.id || 'Semua' : 'Semua'
+      );
+    }
+  };
+
   return (
     <div className="space-y-6 pb-12">
 
@@ -1022,110 +1080,14 @@ export const LaporanPage: React.FC = () => {
         </nav>
       </div>
 
-      {/* Area Filter Responsive (Card Putih) */}
-      <div className="bg-white border border-[#E2E8F0] rounded-xl p-4 shadow-xs">
-        <div className="flex flex-wrap items-center gap-3">
-          {/* Pencarian — paling besar & paling kiri */}
-          <div className="relative flex-1 min-w-[220px]">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Cari data..."
-              aria-label="Cari data laporan"
-              className="block w-full h-10 rounded border border-slate-300 bg-white pl-9 pr-3 text-sm text-slate-900 placeholder:text-slate-400 focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 outline-none"
-            />
-          </div>
-
-          {/* Tahun Filter (All Tabs) */}
-          <div className="shrink-0">
-            <select
-              value={tahun}
-              onChange={(e) => setTahun(Number(e.target.value))}
-              className={SELECT_CLASS}
-              aria-label="Tahun"
-              title="Tahun"
-            >
-              {[currentYear - 2, currentYear - 1, currentYear, currentYear + 1].map((y) => (
-                <option key={y} value={y}>
-                  {y}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          {activeTab === 'keuangan' && (
-            <>
-              <FilterField label="Bulan" value={bulan} onChange={setBulan} options={BULAN_OPTIONS} />
-              <FilterField
-                label="Jenis Transaksi"
-                value={jenisKeuangan}
-                onChange={setJenisKeuangan}
-                options={JENIS_KEUANGAN_OPTIONS}
-              />
-            </>
-          )}
-
-          {activeTab === 'santri' && (
-            <>
-              <FilterField
-                label="Kategori"
-                value={kategoriSantri}
-                onChange={setKategoriSantri}
-                options={KATEGORI_OPTIONS}
-              />
-              <FilterField
-                label="Status"
-                value={statusSantri}
-                onChange={setStatusSantri}
-                options={STATUS_SANTRI_OPTIONS}
-              />
-            </>
-          )}
-
-          {activeTab === 'pendaftaran' && (
-            <>
-              <FilterField label="Bulan" value={bulan} onChange={setBulan} options={BULAN_OPTIONS} />
-              <FilterField
-                label="Status"
-                value={statusPendaftaran}
-                onChange={setStatusPendaftaran}
-                options={STATUS_PENDAFTARAN_OPTIONS}
-              />
-            </>
-          )}
-
-          {activeTab === 'syahriyah' && (
-            <FilterField
-              label="Kategori Santri"
-              value={kategoriSantri}
-              onChange={setKategoriSantri}
-              options={KATEGORI_OPTIONS}
-            />
-          )}
-
-          {activeTab === 'iuran' && (
-            <FilterField
-              label="Program Iuran"
-              value={filterIuran}
-              onChange={setFilterIuran}
-              options={[
-                { value: 'Semua', label: 'Semua Program' },
-                ...masterIuranList.map((m) => ({ value: m.id, label: m.nama })),
-              ]}
-            />
-          )}
-
-          {/* Reset */}
-          <button
-            onClick={handleResetFilter}
-            className="h-10 px-3 text-xs text-slate-600 hover:bg-slate-100 border border-slate-200 rounded-lg transition-colors shrink-0"
-          >
-            Reset
-          </button>
-        </div>
-      </div>
+      <DataTableToolbar
+        searchQuery={searchQuery}
+        onSearchChange={setSearchQuery}
+        activeFilters={toolbarActiveFilters}
+        onClearFilter={clearToolbarFilter}
+        filterOptions={toolbarFilterOptions}
+        onApplyFilters={applyToolbarFilters}
+      />
 
       {isLoading ? (
         <div className="flex items-center justify-center py-12 text-slate-500">

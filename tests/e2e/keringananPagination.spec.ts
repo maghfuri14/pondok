@@ -48,8 +48,19 @@ async function login(page: Page) {
   await page.goto('/keringanan');
 }
 
-test('halaman keringanan memiliki pagination', async ({ page }) => {
+test('halaman keringanan memiliki pagination dan panel riwayat', async ({ page }) => {
   await login(page);
+
+  await expect(page.getByRole('button', { name: /riwayat keringanan/i })).toBeVisible();
+
+  await page.getByRole('button', { name: /^filter$/i }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel('Pilih Tahun').click();
+  await page.getByRole('option', { name: String(TAHUN), exact: true }).click();
+  await dialog.getByRole('button', { name: 'Terapkan' }).click();
+  await expect(page.getByText(/Tahun: \d{4}/i)).toBeVisible();
+  await expect(page.getByText(/dari 12 keringanan/i)).toBeVisible();
+  await page.getByRole('button', { name: /hapus filter tahun/i }).click();
 
   const baris = page.locator('table tbody tr');
   await expect(baris).toHaveCount(10);
@@ -62,7 +73,40 @@ test('halaman keringanan memiliki pagination', async ({ page }) => {
   await page.getByRole('button', { name: /keringanan sebelumnya/i }).click();
   await expect(baris).toHaveCount(10);
 
-  await page.locator('select').first().selectOption('25');
+  await page.getByLabel('Jumlah data per halaman').selectOption('25');
   await expect(baris).toHaveCount(12);
   await expect(page.getByText(/menampilkan 1-12 dari 12 keringanan/i)).toBeVisible();
+});
+
+test('super admin bisa mencabut keringanan dari halaman keringanan', async ({ page }) => {
+  await page.addInitScript(({ santriList, waivers }) => {
+    localStorage.setItem('al_hidayah_storage_version', '2');
+    localStorage.setItem('al_hidayah_mode', 'local');
+    localStorage.setItem('al_hidayah_santri', JSON.stringify(santriList));
+    localStorage.setItem('al_hidayah_syahriyah_waivers', JSON.stringify(waivers));
+  }, {
+    santriList: [santri(1)],
+    waivers: [waiver(1)],
+  });
+
+  await page.goto('/login');
+  await page.locator('#username').fill('superadmin');
+  await page.locator('#password').fill('admin123');
+  await page.getByRole('button', { name: /^masuk$/i }).click();
+  await expect(page, 'login gagal').toHaveURL(/\/dashboard/, { timeout: 15000 });
+  await page.goto('/keringanan');
+
+  await expect(page.getByRole('button', { name: /cabut/i })).toHaveCount(1);
+  await page.getByRole('button', { name: /cabut/i }).click();
+  await expect(page.getByText(/histori bulan yang sudah lunas tidak akan diubah/i)).toBeVisible();
+  await page.getByRole('button', { name: /ya, cabut/i }).click();
+
+  await expect(page.locator('table tbody tr')).toHaveCount(0);
+  await expect(page.getByText(/keringanan dicabut/i)).toBeVisible();
+});
+
+test('halaman iuran memiliki panel riwayat transaksi', async ({ page }) => {
+  await login(page);
+  await page.goto('/iuran');
+  await expect(page.getByRole('button', { name: /riwayat transaksi iuran/i })).toBeVisible();
 });

@@ -1,8 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import {
   Plus,
-  Search,
-  RotateCcw,
   Edit,
   Trash2,
   Wallet,
@@ -10,6 +8,8 @@ import {
   TrendingDown,
   FileSpreadsheet,
   SearchX,
+  Lock,
+  Paperclip,
 } from 'lucide-react';
 import { Kas } from '../../types/kas';
 import { kasService } from '../../lib/kasService';
@@ -19,6 +19,7 @@ import { showUndoToast } from '../../components/ui/UndoToast';
 import { authStore, AuthUser } from '../../store/authStore';
 import { formatRupiah, formatSaldo } from '../../lib/formatter';
 import { getKategoriKas } from '../../lib/kategoriKas';
+import { DataTableToolbar, type FilterOption } from '../../components/ui/DataTableToolbar';
 import { exportLaporanToPdf } from '../../lib/exportHelper';
 
 export const KasListPage: React.FC = () => {
@@ -339,79 +340,60 @@ export const KasListPage: React.FC = () => {
         </div>
       </div>
 
-      {/* Filter Bar */}
-      <div className="bg-white border border-[#E2E8F0] rounded-xl p-4 shadow-xs">
-        <div className="flex flex-wrap items-center gap-3">
-          {/* Pencarian — paling besar & paling kiri */}
-          <div className="relative flex-1 min-w-[220px]">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Cari transaksi..."
-              aria-label="Cari transaksi kas"
-              className="w-full h-10 pl-9 pr-3 text-sm border border-slate-200 rounded-lg outline-none focus:border-[#059669] focus:ring-1 focus:ring-[#059669] bg-white text-[#0F172A] placeholder:text-slate-400"
-            />
+      <DataTableToolbar
+        searchQuery={searchQuery}
+        onSearchChange={setSearchQuery}
+        activeFilters={{
+          jenis: filterJenis === 'Semua' ? '' : filterJenis,
+          kategori: filterKategori === 'Semua' ? '' : filterKategori,
+        }}
+        onClearFilter={(key) => {
+          if (key === 'jenis') handleJenisChange('Semua');
+          if (key === 'kategori') setFilterKategori('Semua');
+        }}
+        filterOptions={[
+          { key: 'jenis', title: 'Jenis', options: ['Pemasukan', 'Pengeluaran'] },
+          { key: 'kategori', title: 'Kategori', options: kategoriFilterOptions },
+        ] as FilterOption[]}
+        onApplyFilters={(filters) => {
+          if (filters.jenis && filters.jenis !== filterJenis) {
+            handleJenisChange(filters.jenis);
+          } else {
+            setFilterJenis(filters.jenis || 'Semua');
+            setFilterKategori(filters.kategori || 'Semua');
+          }
+        }}
+        onResetAdditional={() => {
+          setStartDate('');
+          setEndDate('');
+        }}
+        additionalFilters={
+          <div>
+            <p className="mb-2 text-xs font-bold uppercase tracking-wide text-slate-500">
+              Rentang Tanggal
+            </p>
+            <div className="flex flex-wrap items-center gap-2">
+              <input
+                type="date"
+                value={startDate}
+                onChange={(e) => handleStartDateChange(e.target.value)}
+                aria-label="Dari tanggal"
+                title="Dari tanggal"
+                className="h-9 w-[150px] px-2.5 text-sm border border-slate-200 rounded-lg outline-none focus:border-[#059669] focus:ring-1 focus:ring-[#059669] bg-white text-slate-700"
+              />
+              <span className="text-xs text-slate-400">sampai</span>
+              <input
+                type="date"
+                value={endDate}
+                onChange={(e) => handleEndDateChange(e.target.value)}
+                aria-label="Sampai tanggal"
+                title="Sampai tanggal"
+                className="h-9 w-[150px] px-2.5 text-sm border border-slate-200 rounded-lg outline-none focus:border-[#059669] focus:ring-1 focus:ring-[#059669] bg-white text-slate-700"
+              />
+            </div>
           </div>
-
-          {/* Jenis */}
-          <select
-            value={filterJenis}
-            onChange={(e) => handleJenisChange(e.target.value)}
-            aria-label="Jenis transaksi"
-            title="Jenis transaksi"
-            className="w-auto min-w-[120px] px-3 py-2 text-sm border border-slate-200 rounded-lg outline-none focus:border-[#059669] focus:ring-1 focus:ring-[#059669] bg-white text-slate-700"
-          >
-            <option value="Semua">Semua Jenis</option>
-            <option value="Pemasukan">Pemasukan</option>
-            <option value="Pengeluaran">Pengeluaran</option>
-          </select>
-
-          {/* Kategori */}
-          <select
-            value={filterKategori}
-            onChange={(e) => setFilterKategori(e.target.value)}
-            aria-label="Kategori transaksi"
-            title="Kategori transaksi"
-            className="w-auto min-w-[130px] px-3 py-2 text-sm border border-slate-200 rounded-lg outline-none focus:border-[#059669] focus:ring-1 focus:ring-[#059669] bg-white text-slate-700"
-          >
-            <option value="Semua">Semua Kategori</option>
-            {kategoriFilterOptions.map((cat) => (
-              <option key={cat} value={cat}>
-                {cat}
-              </option>
-            ))}
-          </select>
-
-          {/* Rentang tanggal */}
-          <input
-            type="date"
-            value={startDate}
-            onChange={(e) => handleStartDateChange(e.target.value)}
-            aria-label="Dari tanggal"
-            title="Dari tanggal"
-            className="w-[140px] h-10 px-2.5 text-sm border border-slate-200 rounded-lg outline-none focus:border-[#059669] focus:ring-1 focus:ring-[#059669] bg-white text-slate-700"
-          />
-          <input
-            type="date"
-            value={endDate}
-            onChange={(e) => handleEndDateChange(e.target.value)}
-            aria-label="Sampai tanggal"
-            title="Sampai tanggal"
-            className="w-[140px] h-10 px-2.5 text-sm border border-slate-200 rounded-lg outline-none focus:border-[#059669] focus:ring-1 focus:ring-[#059669] bg-white text-slate-700"
-          />
-
-          {/* Reset */}
-          <button
-            onClick={resetFilters}
-            className="inline-flex items-center gap-1.5 h-10 px-3 text-sm text-slate-500 hover:text-slate-800 transition-colors rounded-lg hover:bg-slate-100 shrink-0"
-          >
-            <RotateCcw className="w-3.5 h-3.5" />
-            <span>Reset</span>
-          </button>
-        </div>
-      </div>
+        }
+      />
 
       {/* Main Table Card */}
       <div className="bg-white border border-[#E2E8F0] rounded-xl shadow-xs overflow-hidden">
@@ -513,7 +495,27 @@ export const KasListPage: React.FC = () => {
                     </td>
                     <td className="px-4 py-3 text-center whitespace-nowrap">
                       <div className="flex items-center justify-center gap-1">
-                        {!isPemilik && (
+                        {item.bukti && (
+                          <a
+                            href={item.bukti}
+                            target="_blank"
+                            rel="noreferrer"
+                            title="Lihat bukti transaksi"
+                            aria-label={`Lihat bukti ${item.kategori_nama}`}
+                            className="p-1.5 rounded-lg text-sky-600 hover:bg-sky-50 transition-colors"
+                          >
+                            <Paperclip className="w-4 h-4" />
+                          </a>
+                        )}
+                        {item.sumber && (
+                          <span
+                            title="Transaksi dari pembayaran — dibatalkan dari menu asalnya"
+                            className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-slate-100 text-[10px] font-semibold text-slate-500"
+                          >
+                            <Lock className="w-3 h-3" /> Terkunci
+                          </span>
+                        )}
+                        {!isPemilik && !item.sumber && (
                           <button
                             onClick={() => {
                               setSelectedKasId(item.id);
@@ -527,7 +529,7 @@ export const KasListPage: React.FC = () => {
                           </button>
                         )}
 
-                        {isSuperAdmin && (
+                        {isSuperAdmin && !item.sumber && (
                           <button
                             onClick={() => setDeleteConfirmKas(item)}
                             title="Hapus Transaksi"
@@ -573,7 +575,23 @@ export const KasListPage: React.FC = () => {
                       {item.jenis}
                     </span>
                     <div className="flex items-center gap-1">
-                      {!isPemilik && (
+                      {item.bukti && (
+                        <a
+                          href={item.bukti}
+                          target="_blank"
+                          rel="noreferrer"
+                          aria-label={`Lihat bukti ${item.kategori_nama}`}
+                          className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg border border-sky-200 text-sky-700 text-[11px] font-semibold"
+                        >
+                          <Paperclip className="w-3.5 h-3.5" /> Bukti
+                        </a>
+                      )}
+                      {item.sumber && (
+                        <span className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-slate-100 text-[10px] font-semibold text-slate-500">
+                          <Lock className="w-3 h-3" /> Terkunci
+                        </span>
+                      )}
+                      {!isPemilik && !item.sumber && (
                         <button
                           type="button"
                           onClick={() => {
@@ -585,7 +603,7 @@ export const KasListPage: React.FC = () => {
                           <Edit className="w-3.5 h-3.5" /> Edit
                         </button>
                       )}
-                      {isSuperAdmin && (
+                      {isSuperAdmin && !item.sumber && (
                         <button
                           type="button"
                           onClick={() => setDeleteConfirmKas(item)}

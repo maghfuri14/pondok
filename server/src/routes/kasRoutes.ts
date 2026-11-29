@@ -17,7 +17,14 @@ const JENIS = ['Pemasukan', 'Pengeluaran'] as const;
 /** Kategori yang hanya dipakai sistem; tidak boleh dipilih untuk entri manual. */
 const KATEGORI_SISTEM = ['Syahriyah', 'Kilatan', 'Iuran', 'Pembalikan'];
 
-type KasInput = { tanggal: string; jenis: string; kategori_nama: string; nominal: number; keterangan: string | null };
+type KasInput = {
+  tanggal: string;
+  jenis: string;
+  kategori_nama: string;
+  nominal: number;
+  keterangan: string | null;
+  bukti: string | null;
+};
 
 function nominalDari(value: unknown): number {
   const n = typeof value === 'string' && value.trim() !== '' ? Number(value) : value;
@@ -42,12 +49,18 @@ async function validasiKas(input: Record<string, unknown>): Promise<KasInput> {
   );
   if (!daftar[0]) throw badRequest(`Kategori "${kategori}" tidak terdaftar untuk jenis ${input.jenis}`);
   const keterangan = typeof input.keterangan === 'string' && input.keterangan.trim() ? input.keterangan.trim() : null;
+  const buktiMentah = typeof input.bukti === 'string' ? input.bukti.trim() : '';
+  if (buktiMentah && !/^data:image\/[a-z+]+;base64,/i.test(buktiMentah)) {
+    throw badRequest('Bukti harus berupa gambar');
+  }
+  if (buktiMentah.length > 120000) throw badRequest('Ukuran bukti terlalu besar');
   return {
     tanggal: input.tanggal,
     jenis: input.jenis,
     kategori_nama: kategori,
     nominal: nominalDari(input.nominal),
     keterangan,
+    bukti: buktiMentah || null,
   };
 }
 
@@ -66,9 +79,9 @@ kasRoutes.post(
     const sudahAda = await query<Rows>('SELECT 1 AS ada FROM buku_kas WHERE id = ?', [id]);
     if (sudahAda[0]) throw conflict('Id kas sudah digunakan');
     await execute(
-      `INSERT INTO buku_kas (id, tanggal, jenis, kategori_nama, nominal, keterangan, created_at, created_by)
-       VALUES (?, ?, ?, ?, ?, ?, NOW(), ?)`,
-      [id, input.tanggal, input.jenis, input.kategori_nama, input.nominal, input.keterangan, req.user?.id ?? null]
+      `INSERT INTO buku_kas (id, tanggal, jenis, kategori_nama, nominal, keterangan, bukti, created_at, created_by)
+       VALUES (?, ?, ?, ?, ?, ?, ?, NOW(), ?)`,
+      [id, input.tanggal, input.jenis, input.kategori_nama, input.nominal, input.keterangan, input.bukti, req.user?.id ?? null]
     );
     await logActivity({
       modul: 'Kas',
@@ -93,7 +106,7 @@ kasRoutes.put(
     if (lama.pembalik_dari_id) throw forbidden('Entri pembalikan tidak dapat diubah');
 
     const body = (req.body ?? {}) as Record<string, unknown>;
-    const FIELD = ['tanggal', 'jenis', 'kategori_nama', 'nominal', 'keterangan'] as const;
+    const FIELD = ['tanggal', 'jenis', 'kategori_nama', 'nominal', 'keterangan', 'bukti'] as const;
     if (!FIELD.some((f) => Object.prototype.hasOwnProperty.call(body, f))) {
       throw badRequest('Tidak ada field yang diubah');
     }
@@ -103,13 +116,14 @@ kasRoutes.put(
       kategori_nama: lama.kategori_nama,
       nominal: Number(lama.nominal),
       keterangan: lama.keterangan,
+      bukti: lama.bukti,
     };
     for (const f of FIELD) if (Object.prototype.hasOwnProperty.call(body, f)) gabungan[f] = body[f];
     const valid = await validasiKas(gabungan);
 
     await execute(
-      `UPDATE buku_kas SET tanggal = ?, jenis = ?, kategori_nama = ?, nominal = ?, keterangan = ? WHERE id = ?`,
-      [valid.tanggal, valid.jenis, valid.kategori_nama, valid.nominal, valid.keterangan, req.params.id]
+      `UPDATE buku_kas SET tanggal = ?, jenis = ?, kategori_nama = ?, nominal = ?, keterangan = ?, bukti = ? WHERE id = ?`,
+      [valid.tanggal, valid.jenis, valid.kategori_nama, valid.nominal, valid.keterangan, valid.bukti, req.params.id]
     );
     await logActivity({
       modul: 'Kas',

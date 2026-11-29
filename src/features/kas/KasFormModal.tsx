@@ -1,11 +1,12 @@
 import { todayLocal } from '../../lib/core';
 import React, { useState, useEffect, useMemo } from 'react';
-import { X, ArrowDownCircle, ArrowUpCircle } from 'lucide-react';
+import { X, ArrowDownCircle, ArrowUpCircle, ImagePlus } from 'lucide-react';
 import { JenisKas } from '../../types/kas';
 import { kasService } from '../../lib/kasService';
 import { showToast } from '../../components/ui/Toast';
 import { formatThousand, parseThousand } from '../../lib/formatter';
 import { getKategoriKas } from '../../lib/kategoriKas';
+import { kompresBuktiKas } from '../../lib/buktiKas';
 
 interface KasFormModalProps {
   isOpen: boolean;
@@ -37,6 +38,8 @@ export const KasFormModal: React.FC<KasFormModalProps> = ({
   const [displayNominal, setDisplayNominal] = useState('');
   const [rawNominal, setRawNominal] = useState<number>(0);
   const [keterangan, setKeterangan] = useState('');
+  const [bukti, setBukti] = useState<string | undefined>();
+  const [isProcessingBukti, setIsProcessingBukti] = useState(false);
 
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -65,6 +68,7 @@ export const KasFormModal: React.FC<KasFormModalProps> = ({
               setRawNominal(data.nominal);
               setDisplayNominal(formatThousand(data.nominal));
               setKeterangan(data.keterangan || '');
+              setBukti(data.bukti || undefined);
             }
           })
           .catch(() => {
@@ -77,6 +81,7 @@ export const KasFormModal: React.FC<KasFormModalProps> = ({
         setRawNominal(0);
         setDisplayNominal('');
         setKeterangan('');
+        setBukti(undefined);
       }
     }
   }, [isOpen, kasId]);
@@ -88,6 +93,23 @@ export const KasFormModal: React.FC<KasFormModalProps> = ({
     setDisplayNominal(formatThousand(num));
     if (errors.nominal) {
       setErrors((prev) => ({ ...prev, nominal: '' }));
+    }
+  };
+
+  const handleBuktiChange = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) {
+      setBukti(undefined);
+      return;
+    }
+    setIsProcessingBukti(true);
+    try {
+      setBukti(await kompresBuktiKas(file));
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Gagal memproses bukti', 'error');
+    } finally {
+      setIsProcessingBukti(false);
     }
   };
 
@@ -126,6 +148,7 @@ export const KasFormModal: React.FC<KasFormModalProps> = ({
           kategori_nama: kategoriNama,
           nominal: rawNominal,
           keterangan: keterangan.trim() || undefined,
+          bukti: bukti || undefined,
         });
         showToast('Transaksi kas berhasil diperbarui', 'success');
       } else {
@@ -135,6 +158,7 @@ export const KasFormModal: React.FC<KasFormModalProps> = ({
           kategori_nama: kategoriNama,
           nominal: rawNominal,
           keterangan: keterangan.trim() || undefined,
+          bukti: bukti || undefined,
         });
         showToast('Transaksi kas baru berhasil ditambahkan', 'success');
       }
@@ -296,6 +320,45 @@ export const KasFormModal: React.FC<KasFormModalProps> = ({
             {errors.nominal && <p className="text-xs text-red-500 mt-1">{errors.nominal}</p>}
           </div>
 
+          {/* Bukti transaksi (opsional) */}
+          <div>
+            <label htmlFor="buktiKas" className="block text-xs font-semibold text-slate-700 mb-1">
+              Bukti Transaksi (opsional)
+            </label>
+            <label
+              htmlFor="buktiKas"
+              className="flex cursor-pointer items-center justify-center gap-2 rounded-lg border border-dashed border-slate-300 bg-slate-50 px-3 py-3 text-xs font-medium text-slate-600 hover:border-[#059669] hover:text-[#059669]"
+            >
+              <ImagePlus className="h-4 w-4" />
+              {isProcessingBukti ? 'Memproses gambar...' : 'Pilih gambar bukti (JPG/PNG/WebP, maks 5 MB)'}
+            </label>
+            <input
+              id="buktiKas"
+              type="file"
+              accept="image/*"
+              onChange={handleBuktiChange}
+              disabled={isSubmitting || isProcessingBukti}
+              className="sr-only"
+            />
+            {bukti && (
+              <div className="mt-2 flex items-center gap-3 rounded-lg border border-slate-200 p-2">
+                <img
+                  src={bukti}
+                  alt="Pratinjau bukti transaksi"
+                  className="h-12 w-12 rounded-md object-cover"
+                />
+                <span className="flex-1 text-[11px] text-slate-500">Bukti siap disimpan</span>
+                <button
+                  type="button"
+                  onClick={() => setBukti(undefined)}
+                  className="inline-flex items-center gap-1 text-[11px] font-semibold text-red-600 hover:underline"
+                >
+                  <X className="h-3 w-3" /> Hapus
+                </button>
+              </div>
+            )}
+          </div>
+
           {/* Keterangan Textarea */}
           <div>
             <label htmlFor="keteranganKas" className="block text-xs font-semibold text-slate-700 mb-1">
@@ -331,7 +394,7 @@ export const KasFormModal: React.FC<KasFormModalProps> = ({
             <button
               type="submit"
               form="kasForm"
-              disabled={isSubmitting}
+              disabled={isSubmitting || isProcessingBukti}
               className={`px-5 py-2 rounded-lg text-white text-sm font-semibold transition-colors shadow-xs inline-flex items-center gap-2 disabled:opacity-50 ${
                 jenis === 'Pengeluaran'
                   ? 'bg-red-600 hover:bg-red-700'

@@ -1,8 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import {
   CreditCard,
-  Search,
-  RotateCcw,
   Check,
   Clock,
   SearchX,
@@ -21,6 +19,7 @@ import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
 import { KilatanPaymentModal } from './KilatanPaymentModal';
 import { StrukPembayaranCard, StrukData, StrukItem } from '../../components/ui/StrukPembayaranCard';
 import { authStore, AuthUser } from '../../store/authStore';
+import { DataTableToolbar, type FilterOption } from '../../components/ui/DataTableToolbar';
 
 interface MatrixRow {
   santri: Santri;
@@ -230,68 +229,30 @@ export const KilatanListPage: React.FC = () => {
         )}
       </div>
 
-      {/* Filter Bar */}
-      <div className="bg-white border border-[#E2E8F0] rounded-xl p-4 shadow-xs">
-        <div className="grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-4 gap-3 items-center">
-          {/* Search Bar */}
-          <div className="relative sm:col-span-2">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Cari nama santri, NIS, atau wali..."
-              className="w-full pl-9 pr-4 py-2 text-sm border border-slate-200 rounded-lg outline-none focus:border-[#059669] focus:ring-1 focus:ring-[#059669] bg-white text-[#0F172A]"
-            />
-          </div>
-
-          {/* Tahun Dropdown */}
-          <div>
-            <select
-              value={tahun}
-              onChange={(e) => setTahun(Number(e.target.value))}
-              className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg outline-none focus:border-[#059669] focus:ring-1 focus:ring-[#059669] bg-white text-slate-700 font-semibold cursor-pointer"
-            >
-              {[currentYear - 2, currentYear - 1, currentYear, currentYear + 1, currentYear + 2].map((y) => (
-                <option key={y} value={y}>
-                  Tahun {y}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          {/* Kategori Dropdown */}
-          <div>
-            <select
-              value={filterKategori}
-              onChange={(e) => setFilterKategori(e.target.value)}
-              className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg outline-none focus:border-[#059669] focus:ring-1 focus:ring-[#059669] bg-white text-slate-700"
-            >
-              <option value="Semua">Semua Kategori</option>
-              <option value="Mukim">Mukim</option>
-              <option value="Nduduk">Nduduk</option>
-              <option value="Kilatan">Kilatan</option>
-            </select>
-          </div>
-        </div>
-
-        {/* Reset Filter Action */}
-        {(searchQuery || filterKategori !== 'Semua' || tahun !== currentYear) && (
-          <div className="flex justify-end pt-3 border-t border-slate-100 mt-3">
-            <button
-              onClick={() => {
-                setSearchQuery('');
-                setFilterKategori('Semua');
-                setTahun(currentYear);
-              }}
-              className="inline-flex items-center gap-1.5 text-xs text-slate-500 hover:text-slate-800 transition-colors py-1 px-2.5 rounded-md hover:bg-slate-100 cursor-pointer"
-            >
-              <RotateCcw className="w-3.5 h-3.5" />
-              <span>Reset Filter</span>
-            </button>
-          </div>
-        )}
-      </div>
+      <DataTableToolbar
+        searchQuery={searchQuery}
+        onSearchChange={setSearchQuery}
+        activeFilters={{
+          tahun: String(tahun),
+          kategori: filterKategori === 'Semua' ? '' : filterKategori,
+        }}
+        onClearFilter={(key) => {
+          if (key === 'tahun') setTahun(currentYear);
+          if (key === 'kategori') setFilterKategori('Semua');
+        }}
+        filterOptions={[
+          {
+            key: 'tahun',
+            title: 'Tahun',
+            options: [currentYear - 2, currentYear - 1, currentYear, currentYear + 1, currentYear + 2].map(String),
+          },
+          { key: 'kategori', title: 'Kategori', options: ['Mukim', 'Nduduk', 'Kilatan'] },
+        ] as FilterOption[]}
+        onApplyFilters={(filters) => {
+          setTahun(Number(filters.tahun) || currentYear);
+          setFilterKategori(filters.kategori || 'Semua');
+        }}
+      />
 
       {/* Matriks Table Card */}
       <div className="bg-white border border-[#E2E8F0] rounded-xl shadow-xs overflow-hidden">

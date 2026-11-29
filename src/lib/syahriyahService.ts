@@ -1,4 +1,5 @@
 import { storage } from './storage';
+import { hanyaSuperAdmin } from './authz';
 import {
   SyahriyahBulan,
   StatusSyahriyah,
@@ -435,6 +436,7 @@ export const syahriyahService = {
    * Jika salah satu langkah gagal, seluruh perubahan dikembalikan.
    */
   async batalkanPembayaran(recordId: string, _alasan?: string): Promise<void> {
+    hanyaSuperAdmin('membatalkan pembayaran syahriyah');
     const transaksi = getStoredTransaksiData();
     const record = transaksi.find((t) => t.id === recordId);
     if (!record) throw new Error('Transaksi tidak ditemukan atau sudah dibatalkan');

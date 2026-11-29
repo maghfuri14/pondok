@@ -260,6 +260,7 @@ CREATE TABLE IF NOT EXISTS buku_kas (
   kategori_nama VARCHAR(100) NOT NULL,
   nominal       BIGINT NOT NULL,
   keterangan    TEXT NULL,
+  bukti         MEDIUMTEXT NULL,
   sumber_modul  ENUM('syahriyah','kilatan','iuran') NULL,
   sumber_ref_id VARCHAR(36) NULL,
   created_at    DATETIME NOT NULL,
@@ -406,6 +407,7 @@ ALTER TABLE iuran_pembayaran ADD COLUMN IF NOT EXISTS dibatalkan_at DATETIME NUL
 ALTER TABLE iuran_pembayaran ADD COLUMN IF NOT EXISTS dibatalkan_oleh VARCHAR(36) NULL;
 ALTER TABLE iuran_pembayaran ADD COLUMN IF NOT EXISTS alasan_batal TEXT NULL;
 ALTER TABLE buku_kas ADD COLUMN IF NOT EXISTS pembalik_dari_id VARCHAR(36) NULL UNIQUE;
+ALTER TABLE buku_kas ADD COLUMN IF NOT EXISTS bukti MEDIUMTEXT NULL;
 ```
 
 ## 6. Batas transaksi atomik
