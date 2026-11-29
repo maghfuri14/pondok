@@ -141,6 +141,7 @@ export async function syncFromApi(): Promise<void> {
       tarif: 'al_hidayah_tarif',
       kop_surat: 'al_hidayah_kop_surat',
       kwitansi_config: 'al_hidayah_kwitansi_config',
+      setup_wizard: 'al_hidayah_setup_wizard',
     };
     const key = keyMap[String(row.kunci)];
     if (key) simpan(key, teksJson(row.nilai));

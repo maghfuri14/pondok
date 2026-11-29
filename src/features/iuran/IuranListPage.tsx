@@ -23,7 +23,6 @@ import { formatRupiah, formatThousand, parseThousand } from '../../lib/formatter
 import { showToast } from '../../components/ui/Toast';
 import { authStore, AuthUser } from '../../store/authStore';
 import { StrukPembayaranCard, StrukData } from '../../components/ui/StrukPembayaranCard';
-import { PrintStatusBadge } from '../../components/ui/PrintStatusBadge';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
 
 function todayISO(): string {
@@ -365,14 +364,13 @@ const IuranListPage: React.FC = () => {
                 <th className="px-4 py-3 font-semibold">Periode</th>
                 <th className="px-4 py-3 font-semibold text-right">Nominal</th>
                 <th className="px-4 py-3 font-semibold">Metode</th>
-                <th className="px-4 py-3 font-semibold">Status Cetak</th>
                 <th className="px-4 py-3 font-semibold text-center">Aksi</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {filtered.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="px-4 py-12 text-center text-slate-400">
+                  <td colSpan={7} className="px-4 py-12 text-center text-slate-400">
                     <HandCoins className="w-10 h-10 mx-auto text-slate-300 mb-2" />
                     {isPemilik
                       ? 'Belum ada pembayaran iuran.'
@@ -395,9 +393,6 @@ const IuranListPage: React.FC = () => {
                       {formatRupiah(r.nominal)}
                     </td>
                     <td className="px-4 py-3 text-slate-600">{r.metode || '—'}</td>
-                    <td className="px-4 py-3">
-                      <PrintStatusBadge transaksiId={r.id} compact />
-                    </td>
                     <td className="px-4 py-3 text-center">
                       <div className="flex items-center justify-center gap-1">
                         <button
@@ -450,11 +445,8 @@ const IuranListPage: React.FC = () => {
                     {formatRupiah(r.nominal)}
                   </span>
                 </div>
-                <div className="flex items-center justify-between text-[11px] text-slate-500 gap-2">
-                  <span>
-                    {r.tanggal_bayar} • {formatPeriodeRecord(r)}
-                  </span>
-                  <PrintStatusBadge transaksiId={r.id} compact />
+                <div className="text-[11px] text-slate-500">
+                  {r.tanggal_bayar} • {formatPeriodeRecord(r)}
                 </div>
                 <div className="flex items-center justify-end gap-1 pt-1">
                   <button

@@ -166,6 +166,7 @@ export const BACKUP_SPECS: Record<string, BackupSpec> = {
   al_hidayah_kas: { label: 'Buku kas', validate: arrayOfRecords(['id']) },
   al_hidayah_kategori_kas: { label: 'Kategori kas', validate: isKategoriKas },
   al_hidayah_profil: { label: 'Profil pondok', validate: isProfil },
+  al_hidayah_setup_wizard: { label: 'Status setup awal', validate: isPlainObject },
   al_hidayah_syahriyah_waivers: {
     label: 'Keringanan syahriyah',
     validate: arrayOfRecords(['id', 'santri_id']),

@@ -6,14 +6,26 @@ import { MobileDrawer } from './MobileDrawer';
 import { authStore, AuthUser } from '../../store/authStore';
 import { UndoToastContainer } from '../ui/UndoToast';
 import { ToastContainer } from '../ui/Toast';
+import { SetupWizard } from '../../features/auth/SetupWizard';
+import { setupWizardService } from '../../lib/setupWizardService';
 
 export const AppLayout: React.FC = () => {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [user, setUser] = useState<AuthUser | null>(null);
+  const [wizardOpen, setWizardOpen] = useState(false);
 
   useEffect(() => {
     authStore.getUser().then(setUser);
   }, []);
+
+  useEffect(() => {
+    if (user?.role !== 'super_admin') return;
+    let active = true;
+    setupWizardService.perluWizard().then((perlu) => {
+      if (active) setWizardOpen(perlu);
+    }).catch(() => undefined);
+    return () => { active = false; };
+  }, [user]);
 
   return (
     <div className="flex h-screen bg-[#F8FAFC] overflow-hidden">
@@ -43,6 +55,9 @@ export const AppLayout: React.FC = () => {
           <Outlet />
         </main>
       </div>
+
+      {/* Setup awal (super admin pertama) */}
+      <SetupWizard isOpen={wizardOpen} onSelesai={() => setWizardOpen(false)} />
 
       {/* Toast & Undo containers */}
       <ToastContainer />

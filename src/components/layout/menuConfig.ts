@@ -9,7 +9,8 @@ export interface MenuItem {
 export const MENU_CONFIG: MenuItem[] = [
   { key: 'dashboard',   label: 'Dashboard',   path: '/dashboard',      icon: 'LayoutDashboard', roles: ['super_admin', 'admin', 'pemilik'] },
   { key: 'santri',      label: 'Data Santri', path: '/santri',          icon: 'Users',           roles: ['super_admin', 'admin', 'pemilik'] },
-  { key: 'pendaftaran', label: 'Pendaftaran', path: '/pendaftaran',     icon: 'UserPlus',        roles: ['super_admin', 'admin', 'pemilik'] },
+  // Disembunyikan sementara dari menu (route & fitur masih aktif):
+  // { key: 'pendaftaran', label: 'Pendaftaran', path: '/pendaftaran', icon: 'UserPlus', roles: ['super_admin', 'admin', 'pemilik'] },
   { key: 'syahriyah',   label: 'Syahriyah',   path: '/syahriyah',       icon: 'Wallet',          roles: ['super_admin', 'admin', 'pemilik'] },
   { key: 'keringanan',  label: 'Keringanan',  path: '/keringanan',    icon: 'BadgeDollarSign',  roles: ['super_admin', 'admin', 'pemilik'] },
   { key: 'kilatan',     label: 'Kilatan',     path: '/kilatan',         icon: 'CalendarDays',    roles: ['super_admin', 'admin', 'pemilik'] },

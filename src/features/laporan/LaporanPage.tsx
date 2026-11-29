@@ -5,7 +5,6 @@ import {
   Search,
   Wallet,
   Users,
-  UserPlus,
   CreditCard,
   Printer,
   X,
@@ -1015,7 +1014,8 @@ export const LaporanPage: React.FC = () => {
         <nav className="flex space-x-8 overflow-x-auto no-scrollbar">
           {tabButton(<Wallet className="w-4 h-4" />, 'Rekap Keuangan', 'keuangan')}
           {tabButton(<Users className="w-4 h-4" />, 'Data Santri', 'santri')}
-          {tabButton(<UserPlus className="w-4 h-4" />, 'Pendaftaran', 'pendaftaran')}
+          {/* Tab Pendaftaran disembunyikan sementara — data tetap bisa diakses lewat modul Pendaftaran */}
+          {/* {tabButton(<UserPlus className="w-4 h-4" />, 'Pendaftaran', 'pendaftaran')} */}
           {tabButton(<CreditCard className="w-4 h-4" />, 'Rekap Syahriyah', 'syahriyah')}
           {tabButton(<HandCoins className="w-4 h-4" />, 'Rekap Iuran', 'iuran')}
           {tabButton(<CalendarDays className="w-4 h-4" />, 'Rekap Kilatan', 'kilatan')}
