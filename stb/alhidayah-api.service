@@ -1,0 +1,28 @@
+[Unit]
+Description=Pondok Al Hidayah API (Express + MariaDB)
+Documentation=https://github.com/maghfuri14/pondok
+After=network-online.target mariadb.service
+Wants=network-online.target
+Requires=mariadb.service
+
+[Service]
+Type=simple
+User=www-data
+Group=www-data
+WorkingDirectory=/opt/al-hidayah
+EnvironmentFile=/opt/al-hidayah/.env
+Environment=NODE_ENV=production
+# API hanya listen di localhost; Nginx yang expose ke jaringan/publik.
+ExecStart=/usr/bin/npm run server
+Restart=always
+RestartSec=5
+
+# Keamanan dasar
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ProtectHome=true
+ReadWritePaths=/opt/al-hidayah
+
+[Install]
+WantedBy=multi-user.target
