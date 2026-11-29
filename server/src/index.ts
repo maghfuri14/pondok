@@ -5,8 +5,9 @@ import { config } from './config';
 async function main(): Promise<void> {
   await checkDatabase();
   const app = createApp();
-  const server = app.listen(config.port, () => {
-    console.log(`API Pondok Al Hidayah berjalan di http://localhost:${config.port}`);
+  // Bind localhost saja; reverse proxy Nginx di STB yang expose :80/:443. Jangan expose API ke internet.
+  const server = app.listen(config.port, '127.0.0.1', () => {
+    console.log(`API Pondok Al Hidayah berjalan di http://127.0.0.1:${config.port}`);
   });
 
   const shutdown = () => {
