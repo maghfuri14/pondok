@@ -205,6 +205,10 @@ export const SantriDetailPage: React.FC = () => {
       deskripsi: `Syahriyah ${BULAN_NAMES[it.bulan - 1] || it.bulan} ${it.tahun} (${it.jenis})`,
       nominal: it.nominal,
     }));
+    const iuranTambahan: StrukItem[] = (r.transaksi_data?.iuran_tambahan || []).map((it) => ({
+      deskripsi: it.nama,
+      nominal: it.nominal,
+    }));
     setStrukData({
       idTransaksi: r.nomor_kuitansi || r.id,
       tipe: 'Syahriyah',
@@ -214,6 +218,7 @@ export const SantriDetailPage: React.FC = () => {
       tanggalBayar: r.transaksi_data?.tanggal_bayar || todayLocal(),
       metode: r.transaksi_data?.metode || 'Tunai',
       items,
+      iuranTambahan,
       totalPembayaran: r.total_pembayaran,
       keterangan: r.transaksi_data?.keterangan || '',
       rawRecord: r,
@@ -227,6 +232,10 @@ export const SantriDetailPage: React.FC = () => {
       deskripsi: `Kilatan ${it.event} ${it.tahun} (${it.jenis})`,
       nominal: it.nominal,
     }));
+    const iuranTambahan: StrukItem[] = (r.transaksi_data?.iuran_tambahan || []).map((it) => ({
+      deskripsi: it.nama,
+      nominal: it.nominal,
+    }));
     setStrukData({
       idTransaksi: r.nomor_kuitansi || r.id,
       tipe: 'Kilatan',
@@ -236,6 +245,7 @@ export const SantriDetailPage: React.FC = () => {
       tanggalBayar: r.transaksi_data?.tanggal_bayar || todayLocal(),
       metode: r.transaksi_data?.metode || 'Tunai',
       items,
+      iuranTambahan,
       totalPembayaran: r.total_pembayaran,
       keterangan: r.transaksi_data?.keterangan || '',
       rawRecord: r,

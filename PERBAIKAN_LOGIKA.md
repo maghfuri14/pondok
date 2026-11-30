@@ -158,6 +158,7 @@ Dokumen ini menjadi acuan tunggal untuk frontend, server/API, dan tes. Cadangan 
 - ID yang dikirim ke `POST /api/pembayaran/syahriyah` dan `/kilatan` **wajib id master** (`iuran_tambahan.id`), bukan kunci baris UI (`i_<timestamp>`). Modal menyimpan keduanya: `id` untuk React key, `master_id` untuk dikirim ke API.
 - Opsi master disegarkan dari `/api/backup` saat modal membuka agar perubahan dari tab/admin lain langsung terlihat.
 - Untuk klien lama yang masih mengirim id UI, server fallback mencocokkan `nama` (case-insensitive) ke master; nominal tetap memakai nilai master. Nama ganda/ambig ditolak.
+- Struk dari **riwayat transaksi** (Syahriyah, Kilatan, dan detail santri) wajib memetakan `transaksi_data.iuran_tambahan` ke `StrukData.iuranTambahan`, sama seperti struk saat pembayaran selesai. Tanpa ini total tampak rancu (mis. total Rp180.000 hanya menampilkan syahriyah Rp50.000).
 
 ## Belum dikerjakan / di luar cakupan
 - Mode lokal (localStorage, `src/lib/*Service.ts`) masih memakai logika terpisah: pembatalan di mode lokal menghapus data dan belum mengenal alasan. Produksi (mode API) memakai server sebagai satu-satunya sumber kebenaran. Mode lokal hanya untuk demo.

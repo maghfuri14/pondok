@@ -145,11 +145,13 @@ test('bayar di muka: bulan mendatang tidak ditagih tetapi dapat dibayar', () => 
   const depan = new Date(sekarang.getFullYear(), sekarang.getMonth() + 1, 1);
   const tahun = depan.getFullYear();
   const bulan = depan.getMonth() + 1;
+  const masuk = `${tahun - 1}-01-01`;
+  const belumMasuk = `${tahun + 1}-01-01`;
 
-  assert.equal(isBulanDitagihkan('2026-01-01', tahun, bulan), false, 'tunggakan tidak memasukkan future');
-  assert.equal(isBulanDapatDibayar('2026-01-01', tahun, bulan), true, 'future boleh bayar di muka');
-  assert.equal(isBulanDapatDibayar('2027-01-01', tahun, bulan), false, 'sebelum masuk tetap ditolak');
-  assert.equal(isBulanDapatDibayar('2026-01-01', 2024, 3, '2024-02-10'), false, 'setelah keluar ditolak');
+  assert.equal(isBulanDitagihkan(masuk, tahun, bulan), false, 'tunggakan tidak memasukkan future');
+  assert.equal(isBulanDapatDibayar(masuk, tahun, bulan), true, 'future boleh bayar di muka');
+  assert.equal(isBulanDapatDibayar(belumMasuk, tahun, bulan), false, 'sebelum masuk tetap ditolak');
+  assert.equal(isBulanDapatDibayar(masuk, 2024, 3, '2024-02-10'), false, 'setelah keluar ditolak');
 });
 
 test('normalisasi tanggal menerima Date/ISO mysql2 dan urutan bulan lintas tahun', () => {

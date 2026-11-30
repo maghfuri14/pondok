@@ -55,10 +55,12 @@ test('bayar di muka: API memakai isBulanDapatDibayar, tunggakan tetap isBulanDit
   const depan = new Date(sekarang.getFullYear(), sekarang.getMonth() + 1, 1);
   const tahun = depan.getFullYear();
   const bulan = depan.getMonth() + 1;
-  assert.equal(isBulanDitagihkan('2026-01-01', tahun, bulan), false);
-  assert.equal(isBulanDapatDibayar('2026-01-01', tahun, bulan), true);
-  assert.equal(isBulanDapatDibayar('2027-01-01', tahun, bulan), false);
-  assert.equal(isBulanDapatDibayar('2026-01-01', 2024, 3, '2024-02-10'), false);
+  const masuk = `${tahun - 1}-01-01`;
+  const belumMasuk = `${tahun + 1}-01-01`;
+  assert.equal(isBulanDitagihkan(masuk, tahun, bulan), false);
+  assert.equal(isBulanDapatDibayar(masuk, tahun, bulan), true);
+  assert.equal(isBulanDapatDibayar(belumMasuk, tahun, bulan), false);
+  assert.equal(isBulanDapatDibayar(masuk, 2024, 3, '2024-02-10'), false);
 });
 
 test('normalisasi tanggal mysql2 Date/ISO sebelum validasi server', () => {

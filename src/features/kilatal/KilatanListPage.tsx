@@ -184,6 +184,11 @@ export const KilatanListPage: React.FC = () => {
       deskripsi: `Iuran Kilatan ${it.event} ${it.tahun} (${it.jenis})`,
       nominal: it.nominal,
     }));
+    // Samakan dengan struk saat pembayaran: iuran tambahan ikut dirinci.
+    const iuranTambahan: StrukItem[] = (r.transaksi_data?.iuran_tambahan || []).map((it) => ({
+      deskripsi: it.nama,
+      nominal: it.nominal,
+    }));
     const strukData: StrukData = {
       idTransaksi: r.nomor_kuitansi || r.id,
       tipe: 'Kilatan',
@@ -193,6 +198,7 @@ export const KilatanListPage: React.FC = () => {
       tanggalBayar: r.transaksi_data?.tanggal_bayar || todayLocal(),
       metode: r.transaksi_data?.metode || 'Tunai',
       items,
+      iuranTambahan,
       totalPembayaran: r.total_pembayaran,
       keterangan: r.transaksi_data?.keterangan || '',
       rawRecord: r,

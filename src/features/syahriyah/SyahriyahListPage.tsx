@@ -213,6 +213,12 @@ export const SyahriyahListPage: React.FC = () => {
       deskripsi: `Syahriyah ${BULAN_NAMES[it.bulan - 1] || it.bulan} ${it.tahun} (${it.jenis})`,
       nominal: it.nominal,
     }));
+    // Iuran tambahan ikut tampil di struk riwayat, sama seperti struk saat
+    // pembayaran selesai, agar total tidak terlihat rancu.
+    const iuranTambahan: StrukItem[] = (r.transaksi_data?.iuran_tambahan || []).map((it) => ({
+      deskripsi: it.nama,
+      nominal: it.nominal,
+    }));
     const strukData: StrukData = {
       idTransaksi: r.nomor_kuitansi || r.id,
       tipe: 'Syahriyah',
@@ -222,6 +228,7 @@ export const SyahriyahListPage: React.FC = () => {
       tanggalBayar: r.transaksi_data?.tanggal_bayar || todayLocal(),
       metode: r.transaksi_data?.metode || 'Tunai',
       items,
+      iuranTambahan,
       totalPembayaran: r.total_pembayaran,
       keterangan: r.transaksi_data?.keterangan || '',
       rawRecord: r,
