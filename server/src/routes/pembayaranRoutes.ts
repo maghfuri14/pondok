@@ -83,14 +83,14 @@ function parseIuranTambahan(value: unknown): Array<{ id: string; nama: string; n
  * yang dipakai; nominal kiriman klien harus sama, bila tidak ditolak agar
  * perbedaan tampil jelas. Tipe harus sesuai modul pembayaran.
  */
-async function verifikasiIuranTambahan(
+export async function verifikasiIuranTambahan(
   conn: PoolConnection,
   tambahan: Array<{ id: string; nama: string; nominal: number }>,
   modul: 'Syahriyah' | 'Kilatan'
 ): Promise<Array<{ id: string; nama: string; nominal: number }>> {
   const hasil: Array<{ id: string; nama: string; nominal: number }> = [];
   for (const item of tambahan) {
-    let rows = await rowsFrom(conn, 'SELECT nama, tipe, nominal FROM iuran_tambahan WHERE id = ?', [item.id]);
+    let rows = await rowsFrom(conn, 'SELECT id, nama, tipe, nominal FROM iuran_tambahan WHERE id = ?', [item.id]);
     let master = rows[0];
     if (!master) {
       // Klien lama mengirim id baris UI ('i_<timestamp>') bukan id master.
@@ -98,7 +98,7 @@ async function verifikasiIuranTambahan(
       // diperbarui dari tab/sesi lain; nominal tetap diambil dari master.
       rows = await rowsFrom(
         conn,
-        'SELECT nama, tipe, nominal FROM iuran_tambahan WHERE LOWER(TRIM(nama)) = LOWER(TRIM(?))',
+        'SELECT id, nama, tipe, nominal FROM iuran_tambahan WHERE LOWER(TRIM(nama)) = LOWER(TRIM(?))',
         [item.nama]
       );
       if (rows.length > 1) throw badRequest(`Iuran tambahan ${item.nama} ambigu di master`);
@@ -113,7 +113,8 @@ async function verifikasiIuranTambahan(
         `Nominal iuran tambahan ${String(master.nama)} sudah berubah (master Rp${Number(master.nominal).toLocaleString('id-ID')}); muat ulang halaman`
       );
     }
-    hasil.push({ id: item.id, nama: String(master.nama), nominal: Number(master.nominal) });
+    // Selalu kembalikan id master (kanonik), bukan id yang dikirim klien.
+    hasil.push({ id: String(master.id), nama: String(master.nama), nominal: Number(master.nominal) });
   }
   return hasil;
 }
