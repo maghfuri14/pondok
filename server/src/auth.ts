@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import bcrypt from 'bcryptjs';
 import type { RequestHandler } from 'express';
-import { config, isProduction } from './config';
+import { config, cookieSecure } from './config';
 import { execute, query, type Rows } from './db';
 import { asyncHandler, forbidden, HttpError } from './errors';
 
@@ -106,7 +106,7 @@ export function setSessionCookie(
 ): void {
   res.cookie(SESSION_COOKIE, sid, {
     httpOnly: true,
-    secure: isProduction,
+    secure: cookieSecure,
     sameSite: 'lax',
     maxAge,
     path: '/',

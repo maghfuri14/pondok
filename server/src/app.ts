@@ -18,11 +18,14 @@ export function createApp() {
   app.use(express.json({ limit: '2mb' }));
   app.use(loadSession);
 
-  app.get('/health', asyncHandler(async (_req, res) => {
+  const healthHandler = asyncHandler(async (_req, res) => {
     await checkDatabase();
     const rows = await query('SELECT 1 AS ok');
     res.json({ status: 'ok', database: rows[0]?.ok === 1 });
-  }));
+  });
+  app.get('/health', healthHandler);
+  // Alias agar health check bisa dipanggil lewat proxy /api (same-origin).
+  app.get('/api/health', healthHandler);
 
   const api = express.Router();
 

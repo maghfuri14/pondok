@@ -234,7 +234,9 @@ export const syahriyahService = {
           return { ...r, nominal_tagihan: nominal, total_dibayar: 0, status };
         }));
       } else {
-        records = await createEmptySyahriyahYear(s.kategori, tahun);
+        // Buat tahun kosong, tapi hilangkan bulan sebelum tanggal masuk santri
+        const emptyYear = await createEmptySyahriyahYear(s.kategori, tahun);
+        records = emptyYear.filter((r) => !isBeforeEntry(s.tanggal_masuk, r.tahun, r.bulan));
       }
 
       return { santri: s, records };

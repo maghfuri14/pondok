@@ -23,6 +23,14 @@ export const config = {
 
 export const isProduction = process.env.NODE_ENV === 'production';
 
+/**
+ * Cookie Secure. Default mengikuti NODE_ENV, tapi bisa di-override untuk
+ * produksi lokal di atas HTTP (mis. laptop) lewat COOKIE_SECURE=false.
+ */
+export const cookieSecure = process.env.COOKIE_SECURE
+  ? process.env.COOKIE_SECURE === 'true'
+  : isProduction;
+
 if (isProduction && config.sessionSecret === 'dev-only-session-secret') {
   throw new Error('SESSION_SECRET wajib diganti di produksi');
 }
