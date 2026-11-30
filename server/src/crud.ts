@@ -86,11 +86,16 @@ export function crudRouter(options: CrudOptions): Router {
       if (!Object.keys(body).length) throw badRequest('Tidak ada field yang dikirim');
       const id = typeof body.id === 'string' && body.id ? body.id : newId(options.prefix);
       const columns = ['id', ...Object.keys(body).filter((key) => key !== 'id')];
-      const values = [id, ...columns.slice(1).map((key) => body[key])];
-      const placeholders = columns.map(() => '?').join(', ');
+      const values: unknown[] = [id, ...columns.slice(1).map((key) => body[key])];
+      const placeholders = columns.map(() => '?');
+      if (options.hasUpdatedAt) {
+        // created_at/updated_at tidak punya DEFAULT di DDL; isi keduanya saat INSERT.
+        columns.push('created_at', 'updated_at');
+        placeholders.push('NOW()', 'NOW()');
+      }
 
       await execute(
-        `INSERT INTO \`${options.table}\` (${columns.map((c) => `\`${c}\``).join(', ')}) VALUES (${placeholders})`,
+        `INSERT INTO \`${options.table}\` (${columns.map((c) => `\`${c}\``).join(', ')}) VALUES (${placeholders.join(', ')})`,
         values
       );
 
