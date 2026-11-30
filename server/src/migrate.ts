@@ -1,6 +1,6 @@
 import mysql from 'mysql2/promise';
 import { readFile } from 'node:fs/promises';
-import { fileURLToPath } from 'node:url';
+import { resolve } from 'node:path';
 import { config } from './config';
 import { execute, pool } from './db';
 
@@ -23,7 +23,7 @@ async function pastikanDatabase(): Promise<void> {
  */
 async function migrate(): Promise<void> {
   await pastikanDatabase();
-  const docPath = fileURLToPath(new URL('../../MIGRASI_DB.md', import.meta.url));
+  const docPath = resolve(process.cwd(), 'MIGRASI_DB.md');
   const markdown = await readFile(docPath, 'utf8');
   const match = /```sql\r?\n([\s\S]*?)```/.exec(markdown);
   if (!match) throw new Error('Blok DDL SQL tidak ditemukan di MIGRASI_DB.md');
