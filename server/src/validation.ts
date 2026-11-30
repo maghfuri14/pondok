@@ -50,27 +50,82 @@ export function yearMonthFrom(date: string): string {
   return date.slice(0, 7);
 }
 
-/** Port dari src/lib/core.ts — aturan tagihan bulan sela tidak aktif. */
+export interface PeriodeNonaktifInput {
+  mulai?: unknown;
+  selesai?: unknown; // format baru: bulan terakhir tidak aktif (inklusif)
+  sampai?: unknown;  // legacy: bulan aktif kembali (eksklusif)
+}
+
+/** Normalisasi Date/ISO mysql2 menjadi YYYY-MM-DD lokal (WIB). */
+export function normalisasiTanggal(value: unknown): string | undefined {
+  if (value instanceof Date) {
+    const ymd = `${value.getFullYear()}-${pad2(value.getMonth() + 1)}-${pad2(value.getDate())}`;
+    return isValidCalendarDate(ymd) ? ymd : undefined;
+  }
+  if (typeof value !== 'string' || !value.trim()) return undefined;
+  const teks = value.trim();
+  const polos = /^(\d{4}-\d{2}-\d{2})$/.exec(teks);
+  if (polos) return isValidCalendarDate(polos[1]) ? polos[1] : undefined;
+  if (/^\d{4}-\d{2}-\d{2}[T ]/.test(teks)) {
+    const d = new Date(teks);
+    if (!Number.isNaN(d.getTime())) {
+      const ymd = `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+      return isValidCalendarDate(ymd) ? ymd : undefined;
+    }
+  }
+  return undefined;
+}
+
+/** Nomor urut bulan lintas tahun — aman untuk perbandingan Desember → Januari. */
+export function urutanBulan(tahun: number, bulan: number): number {
+  return tahun * 12 + bulan;
+}
+
+function urutanDariTanggal(value: unknown): number | null {
+  const bersih = normalisasiTanggal(value);
+  if (!bersih) return null;
+  return urutanBulan(Number(bersih.slice(0, 4)), Number(bersih.slice(5, 7)));
+}
+
+function memenuhiKelayakanSantri(
+  tanggalMasuk: unknown,
+  tahun: number,
+  bulan: number,
+  tanggalKeluar?: unknown,
+  periods: PeriodeNonaktifInput[] = []
+): boolean {
+  const target = urutanBulan(tahun, bulan);
+  const masuk = urutanDariTanggal(tanggalMasuk);
+  if (masuk !== null && target < masuk) return false;
+  // Riwayat periode mengalahkan tanggal_keluar yang masih tersimpan sebagai
+  // catatan terakhir setelah santri diaktifkan kembali.
+  if (periods.length) return !isBulanGapNonaktif(periods, tahun, bulan);
+  return !isAfterKeluar(tanggalKeluar, tahun, bulan);
+}
+
+/** Port dari src/lib/core.ts — `selesai` inklusif, `sampai` legacy eksklusif. */
 export function isBulanGapNonaktif(
-  periods: Array<{ mulai: string; sampai?: string }>,
+  periods: PeriodeNonaktifInput[],
   tahun: number,
   bulan: number
 ): boolean {
-  const target = `${tahun}-${pad2(bulan)}`;
+  const target = urutanBulan(tahun, bulan);
   return periods.some((period) => {
-    if (!isValidCalendarDate(period?.mulai)) return false;
-    const mulai = yearMonthFrom(period.mulai);
-    if (target <= mulai) return false;
-    if (period.sampai && isValidCalendarDate(period.sampai)) {
-      return target < yearMonthFrom(period.sampai);
-    }
-    return true;
+    const mulai = urutanDariTanggal(period?.mulai);
+    if (mulai === null) return false;
+    if (target < mulai) return false;
+    const selesai = urutanDariTanggal(period?.selesai);
+    if (selesai !== null) return target <= selesai;
+    const sampai = urutanDariTanggal(period?.sampai);
+    if (sampai !== null) return target > mulai && target < sampai;
+    return target > mulai;
   });
 }
 
-export function isAfterKeluar(tanggalKeluar: string | undefined, tahun: number, bulan: number): boolean {
-  if (!tanggalKeluar || !isValidCalendarDate(tanggalKeluar)) return false;
-  return `${tahun}-${pad2(bulan)}` > yearMonthFrom(tanggalKeluar);
+export function isAfterKeluar(tanggalKeluar: unknown, tahun: number, bulan: number): boolean {
+  const keluar = urutanDariTanggal(tanggalKeluar);
+  if (keluar === null) return false;
+  return urutanBulan(tahun, bulan) > keluar;
 }
 
 export const EVENT_MONTH_MAP: Record<string, number> = {
@@ -90,18 +145,26 @@ export function isBeforeEntryEvent(tanggalMasuk: string, tahun: number, event: s
   return (EVENT_MONTH_MAP[event] || 1) < entryMonth;
 }
 
+/** Tunggakan/laporan: tidak memasukkan bulan mendatang. */
 export function isBulanDitagihkan(
-  tanggalMasuk: string | undefined,
+  tanggalMasuk: unknown,
   tahun: number,
   bulan: number,
-  tanggalKeluar?: string,
-  periods: Array<{ mulai: string; sampai?: string }> = []
+  tanggalKeluar?: unknown,
+  periods: PeriodeNonaktifInput[] = []
 ): boolean {
-  const target = `${tahun}-${pad2(bulan)}`;
-  if (target > new Date().toLocaleDateString('sv-SE').slice(0, 7)) return false; // WIB lokal
-  if (tanggalMasuk && isValidCalendarDate(tanggalMasuk) && target < yearMonthFrom(tanggalMasuk)) {
-    return false;
-  }
-  if (periods.length) return !isBulanGapNonaktif(periods, tahun, bulan);
-  return !isAfterKeluar(tanggalKeluar, tahun, bulan);
+  const sekarang = urutanDariTanggal(new Date().toLocaleDateString('sv-SE').slice(0, 7) + '-01');
+  if (sekarang !== null && urutanBulan(tahun, bulan) > sekarang) return false; // WIB lokal
+  return memenuhiKelayakanSantri(tanggalMasuk, tahun, bulan, tanggalKeluar, periods);
+}
+
+/** Transaksi: bulan mendatang diizinkan (bayar di muka). */
+export function isBulanDapatDibayar(
+  tanggalMasuk: unknown,
+  tahun: number,
+  bulan: number,
+  tanggalKeluar?: unknown,
+  periods: PeriodeNonaktifInput[] = []
+): boolean {
+  return memenuhiKelayakanSantri(tanggalMasuk, tahun, bulan, tanggalKeluar, periods);
 }

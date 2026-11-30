@@ -17,6 +17,7 @@ import { getTarifForPeriod, pengaturanService } from './pengaturanService';
 import {
   generateId,
   isBulanGapNonaktif,
+  isBulanDapatDibayar as coreIsBulanDapatDibayar,
   isAfterKeluar as coreIsAfterKeluar,
   isNominalValid,
   nextNomorKuitansi,
@@ -24,6 +25,7 @@ import {
   snapshotKeys,
   KEY_NOMOR_KUITANSI,
   isValidCalendarDate,
+  normalisasiTanggal,
 } from './core';
 
 const STORAGE_KEY = 'al_hidayah_syahriyah';
@@ -62,7 +64,7 @@ function delay(ms = 200): Promise<void> {
 
 /** Apakah bulan (tahun, bulan) berada sebelum bulan masuk santri. */
 export function isBeforeEntry(tanggalMasuk: string, tahun: number, bulan: number): boolean {
-  const m = /^(\d{4})-(\d{2})/.exec(tanggalMasuk || '');
+  const m = /^(\d{4})-(\d{2})/.exec(normalisasiTanggal(tanggalMasuk) || '');
   if (!m) return false;
   const entry = `${m[1]}-${m[2]}`;
   const target = `${tahun}-${String(bulan).padStart(2, '0')}`;
@@ -71,7 +73,8 @@ export function isBeforeEntry(tanggalMasuk: string, tahun: number, bulan: number
 
 /**
  * Apakah bulan jatuh di masa tidak aktif santri (tidak ditagih & tidak bisa dibayar)?
- * Prioritas: riwayat periode tidak aktif; fallback data lama: tanggal keluar sederhana.
+ * Riwayat periode mengalahkan tanggal_keluar, tetapi tanggal_keluar TETAP
+ * diperiksa bila ada periode aktif kembali setelahnya.
  */
 export function isSyahriyahSetelahKeluar(
   santri: Pick<Santri, 'tanggal_keluar' | 'periode_nonaktif'>,
@@ -84,16 +87,44 @@ export function isSyahriyahSetelahKeluar(
   return coreIsAfterKeluar(santri.tanggal_keluar, tahun, bulan);
 }
 
-/** Buat 12 bulan kosong (Belum) dengan tarif periode. */
-export async function createEmptySyahriyahYear(kategori: string, tahun: number): Promise<SyahriyahBulan[]> {
+/**
+ * Satu-satunya gerbang kelayakan transaksi syahriyah (mode lokal & UI):
+ * sebelum masuk / setelah keluar / periode nonaktif ditolak, bulan mendatang
+ * DIIZINKAN (bayar di muka).
+ */
+export function isBulanDapatDibayarUntukSantri(
+  santri: Pick<Santri, 'tanggal_masuk' | 'tanggal_keluar' | 'periode_nonaktif'>,
+  tahun: number,
+  bulan: number
+): boolean {
+  return coreIsBulanDapatDibayar(
+    normalisasiTanggal(santri.tanggal_masuk),
+    tahun,
+    bulan,
+    normalisasiTanggal(santri.tanggal_keluar),
+    santri.periode_nonaktif
+  );
+}
+
+/** Buat 12 bulan kosong (Belum) dengan tarif periode dikurangi keringanan. */
+export async function createEmptySyahriyahYear(
+  kategori: string,
+  tahun: number,
+  santriId?: string
+): Promise<SyahriyahBulan[]> {
+  const waivers = santriId ? readJsonStrict<SyahriyahWaiver[]>(WAIVER_KEY, []) : [];
   const result: SyahriyahBulan[] = [];
   for (let bulan = 1; bulan <= 12; bulan++) {
+    const tarifDasar = await getTarifSyahriyah(kategori, tahun, bulan);
+    const tagihan = santriId
+      ? hitungTagihan({ tarifDasar, waivers, santriId, tahun, bulan, sudahDibayar: 0 }).tagihanBersih
+      : tarifDasar;
     result.push({
       tahun,
       bulan,
-      nominal_tagihan: await getTarifSyahriyah(kategori, tahun, bulan),
+      nominal_tagihan: tagihan,
       total_dibayar: 0,
-      status: 'Belum',
+      status: tagihan === 0 ? 'Lunas' : 'Belum',
     });
   }
   return result;
@@ -334,42 +365,29 @@ export const syahriyahService = {
     }
 
     const storedMatrix = getStoredMatrixData();
-    const waivers = readJsonStrict<SyahriyahWaiver[]>(WAIVER_KEY, []);
     if (!storedMatrix[santriId]) storedMatrix[santriId] = {};
 
     for (const item of itemsInput) {
-      if (isBeforeEntry(santri.tanggal_masuk, item.tahun, item.bulan)) {
+      if (!isBulanDapatDibayarUntukSantri(santri, item.tahun, item.bulan)) {
         throw new Error(
-          `Pembayaran tidak dapat dilakukan untuk bulan ${item.bulan} tahun ${item.tahun} karena sebelum tanggal santri masuk (${santri.tanggal_masuk})`
-        );
-      }
-      if (isSyahriyahSetelahKeluar(santri, item.tahun, item.bulan)) {
-        throw new Error(
-          `Pembayaran tidak dapat dilakukan untuk bulan ${item.bulan} tahun ${item.tahun} karena santri tidak aktif pada bulan tersebut`
+          `Pembayaran tidak dapat dilakukan untuk bulan ${item.bulan}/${item.tahun}: santri belum masuk, tidak aktif, atau sudah keluar`
         );
       }
 
       let yearRecords = storedMatrix[santriId][item.tahun];
       if (!yearRecords) {
-        yearRecords = await createEmptySyahriyahYear(santri.kategori, item.tahun);
+        yearRecords = await createEmptySyahriyahYear(santri.kategori, item.tahun, santriId);
         storedMatrix[santriId][item.tahun] = yearRecords;
       }
       const index = yearRecords.findIndex((r) => r.bulan === item.bulan);
       if (index === -1) throw new Error(`Data bulan ${item.bulan}/${item.tahun} tidak ditemukan`);
 
+      // Sumber kebenaran tunggal: nominal_tagihan tersimpan. Tarif/keringanan
+      // terkini TIDAK boleh menghitung ulang bulan yang sudah dibayar.
       const current = yearRecords[index];
-      const tarifBerlaku = await getTarifSyahriyah(santri.kategori, item.tahun, item.bulan);
-      const hasil = hitungTagihan({
-        tarifDasar: tarifBerlaku,
-        waivers,
-        santriId,
-        tahun: item.tahun,
-        bulan: item.bulan,
-        sudahDibayar: current.total_dibayar || 0,
-      });
-      const nominalTagihan = hasil.tagihanBersih;
-      const sudahDibayar = hasil.dibayar;
-      const sisa = hasil.sisa;
+      const nominalTagihan = Math.max(0, Number(current.nominal_tagihan) || 0);
+      const sudahDibayar = Math.max(0, Number(current.total_dibayar) || 0);
+      const sisa = Math.max(0, nominalTagihan - sudahDibayar);
 
       if (sisa <= 0 || current.status === 'Lunas') {
         throw new Error(`Bulan ${item.bulan}/${item.tahun} sudah lunas. Tidak dapat menambah pembayaran.`);
@@ -381,7 +399,8 @@ export const syahriyahService = {
       }
 
       const newTotal = sudahDibayar + item.nominal;
-      const newStatus: StatusSyahriyah = newTotal >= nominalTagihan ? 'Lunas' : 'Sebagian';
+      const newStatus: StatusSyahriyah =
+        nominalTagihan === 0 || newTotal >= nominalTagihan ? 'Lunas' : 'Sebagian';
       yearRecords[index] = {
         ...current,
         nominal_tagihan: nominalTagihan,

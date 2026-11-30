@@ -5,7 +5,7 @@ import { logActivity } from '../audit';
 import { query, withTransaction, type Rows } from '../db';
 import { asyncHandler, badRequest, conflict, notFound } from '../errors';
 import { newId } from '../id';
-import { pastikanBarisKilatan, pastikanBarisSyahriyah } from '../matriks';
+import { pastikanBarisKilatan, sinkronTagihanSebelumBayar } from '../matriks';
 import { nextNomorKuitansi, tahunDariTanggal } from '../kuitansi';
 import {
   MATRIKS_KILATAN,
@@ -19,12 +19,14 @@ import { ADMIN_ROLES, WRITE_ROLES } from '../roles';
 import {
   isAfterKeluar,
   isBeforeEntryEvent,
-  isBulanDitagihkan,
+  isBulanDapatDibayar,
   isBulanGapNonaktif,
+  normalisasiTanggal,
   requireDate,
   requireOneOf,
   requirePositiveInteger,
   requireText,
+  type PeriodeNonaktifInput,
 } from '../validation';
 
 type Row = Record<string, unknown>;
@@ -47,15 +49,19 @@ async function loadSantri(conn: PoolConnection, id: string): Promise<Row> {
   return santri;
 }
 
-async function loadPeriods(conn: PoolConnection, santriId: string): Promise<Array<{ mulai: string; sampai?: string }>> {
+async function loadPeriods(conn: PoolConnection, santriId: string): Promise<PeriodeNonaktifInput[]> {
+  const kolom = await rowsFrom(conn, 'SHOW COLUMNS FROM santri_periode_nonaktif', []);
+  const ada = (nama: string) => kolom.some((c) => String(c.Field) === nama);
+  const fields = ['mulai', ...(ada('selesai') ? ['selesai'] : []), ...(ada('sampai') ? ['sampai'] : [])];
   const rows = await rowsFrom(
     conn,
-    'SELECT mulai, sampai FROM santri_periode_nonaktif WHERE santri_id = ?',
+    `SELECT ${fields.join(', ')} FROM santri_periode_nonaktif WHERE santri_id = ?`,
     [santriId]
   );
   return rows.map((row) => ({
-    mulai: String(row.mulai),
-    ...(row.sampai ? { sampai: String(row.sampai) } : {}),
+    mulai: normalisasiTanggal(row.mulai),
+    ...(ada('selesai') && row.selesai ? { selesai: normalisasiTanggal(row.selesai) } : {}),
+    ...(ada('sampai') && row.sampai ? { sampai: normalisasiTanggal(row.sampai) } : {}),
   }));
 }
 
@@ -147,14 +153,13 @@ pembayaranRoutes.post(
       }
       const periods = await loadPeriods(conn, santriId);
 
+      // Bayar di muka diperbolehkan: pakai isBulanDapatDibayar, BUKAN
+      // isBulanDitagihkan (yang hanya dipakai tunggakan/laporan).
+      const tanggalMasuk = normalisasiTanggal(santri.tanggal_masuk);
+      const tanggalKeluar = normalisasiTanggal(santri.tanggal_keluar);
       for (const item of items) {
-        if (!isBulanDitagihkan(String(santri.tanggal_masuk), item.tahun, item.bulan, santri.tanggal_keluar ? String(santri.tanggal_keluar) : undefined, periods)) {
-          const ym = `${item.tahun}-${String(item.bulan).padStart(2, '0')}`;
-          const currentYm = new Date().toLocaleDateString('sv-SE').slice(0, 7);
-          if (ym > currentYm) {
-            throw badRequest(`Bulan ${item.bulan}/${item.tahun} belum dapat ditagih (bulan mendatang)`);
-          }
-          throw badRequest(`Bulan ${item.bulan}/${item.tahun} tidak ditagihkan untuk santri ini`);
+        if (!isBulanDapatDibayar(tanggalMasuk, item.tahun, item.bulan, tanggalKeluar, periods)) {
+          throw badRequest(`Bulan ${item.bulan}/${item.tahun} tidak dapat dibayar untuk santri ini`);
         }
       }
 
@@ -194,7 +199,9 @@ pembayaranRoutes.post(
       // Update matriks atomik: gagal bila melebihi sisa, lalu seluruh transaksi di-rollback.
       // Urutan kunci baris konsisten (anti-deadlock).
       for (const item of [...items].sort((a, b) => a.tahun - b.tahun || a.bulan - b.bulan)) {
-        await pastikanBarisSyahriyah(conn, santriId, String(santri.kategori), item.tahun, item.bulan);
+        // INSERT IGNORE + FOR UPDATE + hitung ulang hanya untuk bulan Belum
+        // dan belum dibayar. Bulan paid/Lunas memakai nominal_tagihan tersimpan.
+        await sinkronTagihanSebelumBayar(conn, santriId, String(santri.kategori), item.tahun, item.bulan);
         await tambahDibayar(
           conn,
           MATRIKS_SYAHRIYAH,
@@ -260,14 +267,16 @@ pembayaranRoutes.post(
       const santri = await loadSantri(conn, santriId);
       const periods = await loadPeriods(conn, santriId);
 
+      const tanggalMasuk = normalisasiTanggal(santri.tanggal_masuk);
+      const tanggalKeluar = normalisasiTanggal(santri.tanggal_keluar);
       for (const item of items) {
-        if (isBeforeEntryEvent(String(santri.tanggal_masuk), item.tahun, item.event)) {
+        if (isBeforeEntryEvent(tanggalMasuk || '', item.tahun, item.event)) {
           throw badRequest(`Event ${item.event} ${item.tahun} terjadi sebelum santri masuk`);
         }
         const bulan = { Romadhon: 3, Dzulhijjah: 6, Maulid: 9, 'Jumadil Ula': 11 }[item.event] || 1;
         if (
           (periods.length && isBulanGapNonaktif(periods, item.tahun, bulan)) ||
-          isAfterKeluar(santri.tanggal_keluar ? String(santri.tanggal_keluar) : undefined, item.tahun, bulan)
+          isAfterKeluar(tanggalKeluar, item.tahun, bulan)
         ) {
           throw badRequest(`Event ${item.event} ${item.tahun} tidak ditagihkan untuk santri ini`);
         }
@@ -447,11 +456,7 @@ const PEMBAYARAN_MODUL = {
   },
 };
 
-pembayaranRoutes.post(
-  '/:modul/:id/batalkan',
-  requireAuth,
-  requireRole(...ADMIN_ROLES),
-  asyncHandler(async (req, res) => {
+const batalkanHandler = asyncHandler(async (req: any, res: any) => {
     const modul = req.params.modul;
     const config = PEMBAYARAN_MODUL[modul as keyof typeof PEMBAYARAN_MODUL];
     if (!config) throw notFound('Modul pembayaran tidak ditemukan');
@@ -508,9 +513,23 @@ pembayaranRoutes.post(
       );
     });
 
-    // Counter kuitansi sengaja TIDAK dikembalikan.
-    res.json({ data: { ok: true } });
-  })
+  // Counter kuitansi sengaja TIDAK dikembalikan.
+  res.json({ data: { ok: true } });
+});
+
+pembayaranRoutes.post('/:modul/:id/batalkan', requireAuth, requireRole(...ADMIN_ROLES), batalkanHandler);
+
+/** Alias sesuai dokumentasi aturan bisnis: POST /api/pembayaran/syahriyah/batal. */
+pembayaranRoutes.post(
+  '/syahriyah/batal',
+  requireAuth,
+  requireRole(...ADMIN_ROLES),
+  (req, _res, next) => {
+    req.params.modul = 'syahriyah';
+    req.params.id = String(req.body?.id ?? '');
+    next();
+  },
+  batalkanHandler
 );
 
 pembayaranRoutes.get(

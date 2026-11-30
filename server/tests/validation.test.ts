@@ -4,7 +4,9 @@ import {
   isAfterKeluar,
   isBeforeEntryEvent,
   isBulanDitagihkan,
+  isBulanDapatDibayar,
   isBulanGapNonaktif,
+  normalisasiTanggal,
   isValidCalendarDate,
   isValidMonth,
   requirePositiveInteger,
@@ -46,4 +48,31 @@ test('event kilatan sebelum tanggal masuk ditolak', () => {
   assert.equal(isBeforeEntryEvent('2026-05-01', 2026, 'Romadhon'), true);
   assert.equal(isBeforeEntryEvent('2026-02-01', 2026, 'Romadhon'), false);
   assert.equal(isBeforeEntryEvent('2025-01-01', 2026, 'Maulid'), false);
+});
+
+test('bayar di muka: API memakai isBulanDapatDibayar, tunggakan tetap isBulanDitagihkan', () => {
+  const sekarang = new Date();
+  const depan = new Date(sekarang.getFullYear(), sekarang.getMonth() + 1, 1);
+  const tahun = depan.getFullYear();
+  const bulan = depan.getMonth() + 1;
+  assert.equal(isBulanDitagihkan('2026-01-01', tahun, bulan), false);
+  assert.equal(isBulanDapatDibayar('2026-01-01', tahun, bulan), true);
+  assert.equal(isBulanDapatDibayar('2027-01-01', tahun, bulan), false);
+  assert.equal(isBulanDapatDibayar('2026-01-01', 2024, 3, '2024-02-10'), false);
+});
+
+test('normalisasi tanggal mysql2 Date/ISO sebelum validasi server', () => {
+  assert.equal(normalisasiTanggal(new Date(2024, 7, 10)), '2024-08-10');
+  assert.equal(normalisasiTanggal('2026-11-29'), '2026-11-29');
+  assert.equal(normalisasiTanggal('29/11/2026'), undefined);
+  assert.equal(isAfterKeluar(new Date(2024, 7, 10), 2024, 9), true);
+  assert.equal(isBulanDapatDibayar(new Date(2026, 0, 1), 2026, 6, new Date(2026, 4, 20)), false);
+});
+
+test('periode nonaktif selesai inklusif mengalahkan legacy sampai', () => {
+  const periods = [{ mulai: '2026-03-10', selesai: '2026-06-05', sampai: '2026-07-01' }];
+  assert.equal(isBulanGapNonaktif(periods, 2026, 3), true);
+  assert.equal(isBulanGapNonaktif(periods, 2026, 6), true);
+  assert.equal(isBulanGapNonaktif(periods, 2026, 7), false);
+  assert.equal(isBulanDapatDibayar('2026-01-01', 2026, 6, undefined, periods), false);
 });

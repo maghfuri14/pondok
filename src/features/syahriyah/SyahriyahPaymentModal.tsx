@@ -1,5 +1,5 @@
 import { storage } from '../../lib/storage';
-import { todayLocal } from '../../lib/core';
+import { currentYmLocal, todayLocal } from '../../lib/core';
 import React, { useState, useEffect, useMemo } from 'react';
 import {
   X,
@@ -25,6 +25,7 @@ import {
   getTarifSyahriyah,
   isBeforeEntry,
   isSyahriyahSetelahKeluar,
+  isBulanDapatDibayarUntukSantri,
 } from '../../lib/syahriyahService';
 import { santriService } from '../../lib/santriService';
 import { iuranPembayaranService, type IuranTambahanItem } from '../../lib/iuranPembayaranService';
@@ -167,26 +168,22 @@ export const SyahriyahPaymentModal: React.FC<SyahriyahPaymentModalProps> = ({
           ) {
             const targetRec = row.records.find((r) => r.bulan === bulanAktif);
             if (targetRec && targetRec.status !== 'Lunas') {
-              const kategori = selectedSantri.kategori || 'Mukim';
-              const tarifDasar = await getTarifSyahriyah(kategori, selectedYear, bulanAktif);
-              const hasil = hitungTagihan({
-                tarifDasar,
-                waivers,
-                santriId: selectedSantri.id,
-                tahun: selectedYear,
-                bulan: bulanAktif,
-                sudahDibayar: targetRec.total_dibayar || 0,
-              });
-              const nominalBayar = hasil.sisa;
-              const key = `${selectedYear}-${bulanAktif}`;
-              setItemInputs({
-                [key]: {
-                  tahun: selectedYear,
-                  bulan: bulanAktif,
-                  nominal: nominalBayar,
-                  jenis: 'Penuh',
-                },
-              });
+              // Sisa memakai nominal_tagihan tersimpan (harga mati).
+              const nominalBayar = Math.max(
+                0,
+                (targetRec.nominal_tagihan || 0) - (targetRec.total_dibayar || 0)
+              );
+              if (nominalBayar > 0) {
+                const key = `${selectedYear}-${bulanAktif}`;
+                setItemInputs({
+                  [key]: {
+                    tahun: selectedYear,
+                    bulan: bulanAktif,
+                    nominal: nominalBayar,
+                    jenis: 'Penuh',
+                  },
+                });
+              }
             }
           }
         }
@@ -196,7 +193,11 @@ export const SyahriyahPaymentModal: React.FC<SyahriyahPaymentModalProps> = ({
     }
   }, [isOpen, selectedSantri, selectedYear, bulanAktif, tahunAktif, isSuccess, waivers]);
 
-  /** Sisa tagihan = tarif periode − keringanan − yang sudah dibayar. */
+  /**
+   * Sumber kebenaran nilai tagihan = nominal_tagihan tersimpan.
+   * Tarif/keringanan terkini hanya dipakai untuk keterangan; sisa selalu
+   * nominal_tagihan − total_dibayar (sama dengan server / mode API).
+   */
   const getSisaTagihan = async (
     rec: {
       nominal_tagihan: number;
@@ -205,28 +206,34 @@ export const SyahriyahPaymentModal: React.FC<SyahriyahPaymentModalProps> = ({
       keringanan?: boolean;
     },
     bulan: number
-  ) => {
+  ): Promise<HasilTagihan> => {
     const kategori = selectedSantri?.kategori || 'Mukim';
     const tahun = rec.tahun ?? selectedYear;
     const tarifDasar = await getTarifSyahriyah(kategori, tahun, bulan);
-    return hitungTagihan({
+    const keterangan = hitungTagihan({
       tarifDasar,
       waivers,
       santriId: selectedSantri?.id,
       tahun,
       bulan,
-      sudahDibayar: rec.total_dibayar || 0,
+      sudahDibayar: 0,
     });
+    const nominal = Math.max(0, Number(rec.nominal_tagihan) || 0);
+    const dibayar = Math.max(0, Number(rec.total_dibayar) || 0);
+    return {
+      ...keterangan,
+      tarifDasar,
+      potongan: Math.max(0, tarifDasar - nominal),
+      tagihanBersih: nominal,
+      dibayar,
+      sisa: Math.max(0, nominal - dibayar),
+    };
   };
 
   // Toggle month selection in selectedYear
   const handleToggleMonth = async (bulan: number) => {
-    if (selectedSantri && isBeforeEntry(selectedSantri.tanggal_masuk, selectedYear, bulan)) {
-      showToast('Pembayaran tidak dapat dilakukan karena sebelum tanggal santri masuk', 'error');
-      return;
-    }
-    if (selectedSantri && isSyahriyahSetelahKeluar(selectedSantri, selectedYear, bulan)) {
-      showToast('Pembayaran tidak dapat dilakukan karena santri tidak aktif pada bulan tersebut', 'error');
+    if (selectedSantri && !isBulanDapatDibayarUntukSantri(selectedSantri, selectedYear, bulan)) {
+      showToast('Pembayaran tidak dapat dilakukan: santri belum masuk, tidak aktif, atau sudah keluar', 'error');
       return;
     }
     const rec = currentYearRecords.find((r) => r.bulan === bulan);
@@ -483,16 +490,17 @@ export const SyahriyahPaymentModal: React.FC<SyahriyahPaymentModalProps> = ({
     const compute = async () => {
       if (list.length === 1) {
         const it = list[0];
-        const rec = currentYearRecords.find((r) => r.bulan === it.bulan);
-        const tarifDasar = await getTarifSyahriyah(selectedSantri.kategori, it.tahun, it.bulan);
-        const hasil = hitungTagihan({
-          tarifDasar,
-          waivers,
-          santriId: selectedSantri.id,
-          tahun: it.tahun,
-          bulan: it.bulan,
-          sudahDibayar: rec?.total_dibayar || 0,
-        });
+        const rec = currentYearRecords.find((r) => r.bulan === it.bulan && r.tahun === it.tahun);
+        const hasil = rec
+          ? await getSisaTagihan(rec, it.bulan)
+          : hitungTagihan({
+              tarifDasar: await getTarifSyahriyah(selectedSantri.kategori, it.tahun, it.bulan),
+              waivers,
+              santriId: selectedSantri.id,
+              tahun: it.tahun,
+              bulan: it.bulan,
+              sudahDibayar: 0,
+            });
         setTarifBulan(hasil.tarifDasar);
         setSisaBulanTerpilih(hasil.sisa);
         setHasilBulanTerpilih(hasil);
@@ -648,7 +656,14 @@ export const SyahriyahPaymentModal: React.FC<SyahriyahPaymentModalProps> = ({
                     )}
                     <p className="text-slate-500">
                       Tarif Iuran: <strong className="text-slate-700">{formatRupiah(tarifBulan)}</strong> / bulan
-                      {sisaBulanTerpilih != null && sisaBulanTerpilih !== tarifBulan && (
+                      {hasilBulanTerpilih && (
+                        <span>
+                          {' '}· Tagihan: <strong className="text-slate-700">{formatRupiah(hasilBulanTerpilih.tagihanBersih)}</strong>
+                          {' '}· Sudah dibayar: <strong className="text-slate-700">{formatRupiah(hasilBulanTerpilih.dibayar)}</strong>
+                          {' '}· Sisa: <strong className="text-slate-700">{formatRupiah(hasilBulanTerpilih.sisa)}</strong>
+                        </span>
+                      )}
+                      {!hasilBulanTerpilih && sisaBulanTerpilih != null && sisaBulanTerpilih !== tarifBulan && (
                         <span className="text-slate-500">
                           {' '}· Sisa: <strong className="text-slate-700">{formatRupiah(sisaBulanTerpilih)}</strong>
                         </span>
@@ -720,6 +735,8 @@ export const SyahriyahPaymentModal: React.FC<SyahriyahPaymentModalProps> = ({
                         const isBefore = selectedSantri ? isBeforeEntry(selectedSantri.tanggal_masuk, selectedYear, bulanNum) : false;
                         const isAfter = selectedSantri ? isSyahriyahSetelahKeluar(selectedSantri, selectedYear, bulanNum) : false;
                         const isOff = isBefore || isAfter;
+                         const isFuture =
+                           `${selectedYear}-${String(bulanNum).padStart(2, '0')}` > currentYmLocal();
 
                         const itemKey = `${selectedYear}-${bulanNum}`;
                         const isSelected = Boolean(itemInputs[itemKey]);
@@ -745,6 +762,14 @@ export const SyahriyahPaymentModal: React.FC<SyahriyahPaymentModalProps> = ({
                               <span className="text-[10px] text-slate-400 font-normal">Tidak Ditagih</span>
                             ) : isBefore ? (
                               <span className="text-[10px] text-slate-400 font-normal">Belum Masuk</span>
+                            ) : isFuture ? (
+                              <span
+                                className={`text-[10px] ${
+                                  isSelected ? 'text-emerald-100' : 'text-sky-600'
+                                } font-normal`}
+                              >
+                                Bayar di Muka
+                              </span>
                             ) : rec?.status === 'Sebagian' ? (
                               <span
                                 className={`text-[10px] ${

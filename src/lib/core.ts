@@ -136,11 +136,63 @@ export function isNominalValid(n: number): boolean {
 // ─── Aturan tagihan ──────────────────────────────────────────────────────────
 
 /**
- * Apakah bulan ini sudah masuk tagihan untuk santri?
- * Tagihan dihitung mulai bulan masuk santri sampai bulan berjalan.
- * Bulan sebelum masuk dan bulan mendatang tidak ditagihkan (tidak menjadi tunggakan).
- * Selama masa tidak aktif (riwayat periode) bulan sela TIDAK ditagih; bulan
- * penonaktifan dan bulan pengaktifan kembali tetap ditagih.
+ * Normalisasi semua bentuk tanggal (YYYY-MM-DD, ISO string dari mysql2/API,
+ * atau objek Date) menjadi YYYY-MM-DD lokal (WIB) sebelum divalidasi.
+ */
+export function normalisasiTanggal(value: unknown): string | undefined {
+  if (value instanceof Date) {
+    const ymd = toYmd(value);
+    return isValidCalendarDate(ymd) ? ymd : undefined;
+  }
+  if (typeof value !== 'string' || !value.trim()) return undefined;
+  const teks = value.trim();
+  const polos = /^(\d{4}-\d{2}-\d{2})$/.exec(teks);
+  if (polos) return isValidCalendarDate(polos[1]) ? polos[1] : undefined;
+  if (/^\d{4}-\d{2}-\d{2}[T ]/.test(teks)) {
+    const d = new Date(teks);
+    if (!Number.isNaN(d.getTime())) {
+      const ymd = toYmd(d);
+      return isValidCalendarDate(ymd) ? ymd : undefined;
+    }
+  }
+  return undefined;
+}
+
+/** Nomor urut bulan lintas tahun — aman untuk perbandingan Desember → Januari. */
+export function urutanBulan(tahun: number, bulan: number): number {
+  return tahun * 12 + bulan;
+}
+
+function urutanDariTanggal(tanggal: unknown): number | null {
+  const bersih = normalisasiTanggal(tanggal);
+  if (!bersih) return null;
+  const tb = tahunBulanDari(bersih);
+  return tb ? urutanBulan(tb.tahun, tb.bulan) : null;
+}
+
+/** Syarat bersama isBulanDitagihkan() dan isBulanDapatDibayar(). */
+function memenuhiKelayakanSantri(
+  tanggalMasuk: string | undefined,
+  tahun: number,
+  bulan: number,
+  tanggalKeluar?: string,
+  periodeNonaktif?: PeriodeNonaktif[]
+): boolean {
+  const target = urutanBulan(tahun, bulan);
+  const masuk = urutanDariTanggal(tanggalMasuk);
+  if (masuk !== null && target < masuk) return false;
+  // Riwayat periode lebih mutakhir daripada tanggal_keluar (yang tetap
+  // disimpan sebagai catatan terakhir saat santri aktif kembali), sehingga
+  // menjadi sumber kebenaran bila tersedia.
+  if (periodeNonaktif && periodeNonaktif.length) {
+    return !isBulanGapNonaktif(periodeNonaktif, tahun, bulan);
+  }
+  return !isAfterKeluar(tanggalKeluar, tahun, bulan);
+}
+
+/**
+ * Untuk tunggakan & laporan: bulan masuk s.d. bulan berjalan.
+ * Bulan mendatang TIDAK ditagihkan.
  */
 export function isBulanDitagihkan(
   tanggalMasuk: string | undefined,
@@ -149,48 +201,58 @@ export function isBulanDitagihkan(
   tanggalKeluar?: string,
   periodeNonaktif?: PeriodeNonaktif[]
 ): boolean {
-  const target = `${tahun}-${pad2(bulan)}`;
-  if (target > currentYmLocal()) return false;
-  const masuk = tahunBulanDari(tanggalMasuk || '');
-  if (masuk && target < `${masuk.tahun}-${pad2(masuk.bulan)}`) return false;
-  if (periodeNonaktif && periodeNonaktif.length) {
-    return !isBulanGapNonaktif(periodeNonaktif, tahun, bulan);
-  }
-  // Data lama tanpa riwayat periode: pakai tanggal keluar sederhana
-  return !isAfterKeluar(tanggalKeluar, tahun, bulan);
+  const sekarang = urutanDariTanggal(`${currentYmLocal()}-01`);
+  if (sekarang !== null && urutanBulan(tahun, bulan) > sekarang) return false;
+  return memenuhiKelayakanSantri(tanggalMasuk, tahun, bulan, tanggalKeluar, periodeNonaktif);
+}
+
+/**
+ * Untuk transaksi pembayaran: syarat santri sama, tetapi bulan mendatang
+ * DIIZINKAN (bayar di muka). Aturan emas: bulan mendatang tidak menjadi
+ * tunggakan, tetapi dapat dibayar di muka.
+ */
+export function isBulanDapatDibayar(
+  tanggalMasuk: string | undefined,
+  tahun: number,
+  bulan: number,
+  tanggalKeluar?: string,
+  periodeNonaktif?: PeriodeNonaktif[]
+): boolean {
+  return memenuhiKelayakanSantri(tanggalMasuk, tahun, bulan, tanggalKeluar, periodeNonaktif);
 }
 
 /**
  * Apakah bulan/tagihan terjadi SETELAH tanggal keluar santri?
  * Bulan tanggal keluar sendiri masih dianggap ditagih, bulan berikutnya tidak.
  */
-export function isAfterKeluar(tanggalKeluar: string | undefined, tahun: number, bulan: number): boolean {
-  if (!tanggalKeluar) return false;
-  const keluar = tahunBulanDari(tanggalKeluar);
-  if (!keluar) return false;
-  return `${tahun}-${pad2(bulan)}` > `${keluar.tahun}-${pad2(keluar.bulan)}`;
+export function isAfterKeluar(tanggalKeluar: unknown, tahun: number, bulan: number): boolean {
+  const keluar = urutanDariTanggal(tanggalKeluar);
+  if (keluar === null) return false;
+  return urutanBulan(tahun, bulan) > keluar;
 }
 
 /**
- * Apakah bulan jatuh di SELA periode tidak aktif ([-] riwayat status)?
- * - Bulan `mulai` (penonaktifan) TETAP ditagih.
- * - Bulan `sampai` (pengaktifan kembali) TETAP ditagih.
- * - Bulan di antara keduanya (dan bulan setelah `mulai` bila masih tidak aktif)
- *   TIDAK ditagih — termasuk setelah santri diaktifkan kembali.
+ * Apakah bulan jatuh di periode tidak aktif?
+ * - Format baru `selesai`: bulan `mulai` s.d. `selesai` TIDAK ditagih (inklusif).
+ * - Format lama `sampai`: bulan `mulai` dan `sampai` tetap ditagih, yang di
+ *   antaranya tidak (kompatibilitas dengan riwayat yang sudah tersimpan).
+ * - Tanpa tanggal akhir: semua bulan sejak `mulai` tidak ditagih.
  */
-export function isBulanGapNonaktif(periode: PeriodeNonaktif[], tahun: number, bulan: number): boolean {
-  const target = `${tahun}-${pad2(bulan)}`;
+export function isBulanGapNonaktif(
+  periode: Array<{ mulai?: unknown; selesai?: unknown; sampai?: unknown }>,
+  tahun: number,
+  bulan: number
+): boolean {
+  const target = urutanBulan(tahun, bulan);
   return periode.some((p) => {
-    const mulai = tahunBulanDari(p?.mulai || '');
-    if (!mulai) return false;
-    const mulaiYm = `${mulai.tahun}-${pad2(mulai.bulan)}`;
-    if (target <= mulaiYm) return false;
-    if (p.sampai) {
-      const sampai = tahunBulanDari(p.sampai);
-      if (sampai) return target < `${sampai.tahun}-${pad2(sampai.bulan)}`;
-    }
-    // Masih tidak aktif sampai sekarang
-    return true;
+    const mulai = urutanDariTanggal(p?.mulai);
+    if (mulai === null) return false;
+    if (target < mulai) return false;
+    const selesai = urutanDariTanggal(p?.selesai);
+    if (selesai !== null) return target <= selesai;
+    const sampai = urutanDariTanggal(p?.sampai);
+    if (sampai !== null) return target > mulai && target < sampai;
+    return target > mulai;
   });
 }
 

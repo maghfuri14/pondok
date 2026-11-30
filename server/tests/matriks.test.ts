@@ -6,6 +6,8 @@ import {
   potonganKeringanan,
   pastikanBarisKilatan,
   pastikanBarisSyahriyah,
+  sinkronTagihanSebelumBayar,
+  tarifUntukPeriode,
 } from '../src/matriks';
 
 interface OpsiConn {
@@ -93,4 +95,43 @@ test('pastikanBarisKilatan membuat baris event dengan tarif kilatan', async () =
   assert.match(eksekusi[0].sql, /INSERT IGNORE INTO kilatan_bulan/);
   assert.deepEqual(eksekusi[0].params.slice(1, 5), ['s_5', 2026, 'Jumadil Ula', 50000]);
   assert.equal(eksekusi[0].params[5], 'Belum');
+});
+
+test('tarifUntukPeriode memakai arsip Dijadwalkan yang sudah efektif', () => {
+  const aktif = { periode_mulai: '2026-01', syahriyah_mukim: 150000 };
+  const arsip = [
+    {
+      status: 'Dijadwalkan',
+      periode_mulai: '2026-09',
+      syahriyah_mukim: 200000,
+    },
+    {
+      status: 'Diarsipkan',
+      periode_mulai: '2025-01',
+      periode_selesai: '2025-12',
+      syahriyah_mukim: 100000,
+    },
+  ];
+  assert.equal(tarifUntukPeriode(aktif, arsip, '2026-08').syahriyah_mukim, 150000);
+  assert.equal(tarifUntukPeriode(aktif, arsip, '2026-11').syahriyah_mukim, 200000);
+  assert.equal(tarifUntukPeriode(aktif, arsip, '2025-06').syahriyah_mukim, 100000);
+});
+
+test('sinkronTagihanSebelumBayar mengunci harga mati bulan yang sudah dibayar', async () => {
+  const { conn, eksekusi } = buatConn({
+    barisSyahriyah: [{ id: 'sb_1', nominal_tagihan: 30000, total_dibayar: 10000, status: 'Sebagian' }],
+    waiver: [{ jenis: 'penuh', nominal_per_bulan: 0 }],
+  });
+  await sinkronTagihanSebelumBayar(conn, 's_6', 'Mukim', 2026, 11);
+  assert.equal(eksekusi.length, 0, 'tidak boleh menimpa nominal_tagihan yang sudah dibayar');
+});
+
+test('sinkronTagihanSebelumBayar hitung ulang bulan Belum yang belum dibayar', async () => {
+  const { conn, eksekusi } = buatConn({
+    barisSyahriyah: [{ id: 'sb_2', nominal_tagihan: 150000, total_dibayar: 0, status: 'Belum' }],
+    waiver: [{ jenis: 'setengah', nominal_per_bulan: 0 }],
+  });
+  await sinkronTagihanSebelumBayar(conn, 's_7', 'Mukim', 2026, 11);
+  assert.equal(eksekusi.length, 1);
+  assert.deepEqual(eksekusi[0].params.slice(0, 3), [75000, 1, 'Belum']);
 });

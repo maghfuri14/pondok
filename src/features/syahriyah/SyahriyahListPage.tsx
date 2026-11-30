@@ -14,7 +14,6 @@ import {
 import { SyahriyahBulan, SyahriyahTransaksiRecord } from '../../types/syahriyah';
 import { Santri } from '../../types/santri';
 import { syahriyahService, isBeforeEntry, isSyahriyahSetelahKeluar } from '../../lib/syahriyahService';
-import { currentYmLocal } from '../../lib/core';
 import { todayLocal } from '../../lib/core';
 import { formatRupiah } from '../../lib/formatter';
 import { showToast } from '../../components/ui/Toast';
@@ -144,11 +143,6 @@ export const SyahriyahListPage: React.FC = () => {
 
   const handleCellClick = (santri: Santri, record: SyahriyahBulan) => {
     if (isPemilik) return;
-    const ym = `${record.tahun}-${String(record.bulan).padStart(2, '0')}`;
-    if (ym > currentYmLocal()) {
-      showToast(`Bulan ${BULAN_NAMES[record.bulan - 1]} ${record.tahun} belum dapat ditagih (bulan mendatang).`, 'info');
-      return;
-    }
     if (isBeforeEntry(santri.tanggal_masuk, record.tahun, record.bulan)) {
       showToast('Pembayaran tidak dapat dilakukan karena sebelum tanggal santri masuk', 'error');
       return;
@@ -385,8 +379,8 @@ export const SyahriyahListPage: React.FC = () => {
                         const sisaTagihan = Math.max(0, (rec.nominal_tagihan || 0) - (rec.total_dibayar || 0));
                         const isBefore = isBeforeEntry(santri.tanggal_masuk, rec.tahun, rec.bulan);
                         const isAfter = isSyahriyahSetelahKeluar(santri, rec.tahun, rec.bulan);
-                        const isFuture = `${rec.tahun}-${String(rec.bulan).padStart(2, '0')}` > currentYmLocal();
-                        const isOff = isBefore || isAfter || isFuture;
+                        // Bulan mendatang tetap aktif: boleh bayar di muka.
+                        const isOff = isBefore || isAfter;
 
                         return (
                           <td
@@ -402,11 +396,7 @@ export const SyahriyahListPage: React.FC = () => {
                           >
                             {/* Custom Floating Hover Tooltip */}
                             <div className="absolute bottom-full mb-1.5 left-1/2 -translate-x-1/2 opacity-0 group-hover/cell:opacity-100 transition-opacity duration-150 pointer-events-none z-30 whitespace-nowrap shadow-lg">
-                              {isFuture ? (
-                                <div className="bg-slate-800 text-white font-medium text-[11px] px-2.5 py-1 rounded-md shadow-md border border-slate-700">
-                                  Bulan Mendatang (belum dapat ditagih)
-                                </div>
-                              ) : isAfter ? (
+                              {isAfter ? (
                                 <div className="bg-slate-800 text-white font-medium text-[11px] px-2.5 py-1 rounded-md shadow-md border border-slate-700">
                                   Tidak Ditagih (Tidak Aktif)
                                 </div>
@@ -483,11 +473,9 @@ export const SyahriyahListPage: React.FC = () => {
                     {/* Grid bulan: 6 kolom (2 baris) dengan target tap besar + indikator warna */}
                     <div className="grid grid-cols-6 gap-1.5">
                       {records.map((rec) => {
-                        const isFuture = `${rec.tahun}-${String(rec.bulan).padStart(2, '0')}` > currentYmLocal();
                         const isOff =
                           isBeforeEntry(santri.tanggal_masuk, rec.tahun, rec.bulan) ||
-                          isSyahriyahSetelahKeluar(santri, rec.tahun, rec.bulan) ||
-                          isFuture;
+                          isSyahriyahSetelahKeluar(santri, rec.tahun, rec.bulan);
                         return (
                           <button
                             key={rec.bulan}

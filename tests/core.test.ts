@@ -5,9 +5,12 @@ import {
   KEY_NOMOR_KUITANSI,
   hasRiwayatPembayaran,
   isBulanDitagihkan,
+  isBulanDapatDibayar,
   isNominalValid,
   isAfterKeluar,
   isBulanGapNonaktif,
+  normalisasiTanggal,
+  urutanBulan,
   nextNomorKuitansi,
   isValidCalendarDate,
   isValidYearMonth,
@@ -135,4 +138,39 @@ test('isBulanDitagihkan: bulan sela tetap TIDAK ditagih setelah santri diaktifka
   // Fallback data lama (tanpa riwayat periode) tetap berjalan
   assert.equal(isBulanDitagihkan(masuk, 2024, 9, tglKeluar), false);
   assert.equal(isBulanDitagihkan(masuk, 2024, 9), true);
+});
+
+test('bayar di muka: bulan mendatang tidak ditagih tetapi dapat dibayar', () => {
+  const sekarang = new Date();
+  const depan = new Date(sekarang.getFullYear(), sekarang.getMonth() + 1, 1);
+  const tahun = depan.getFullYear();
+  const bulan = depan.getMonth() + 1;
+
+  assert.equal(isBulanDitagihkan('2026-01-01', tahun, bulan), false, 'tunggakan tidak memasukkan future');
+  assert.equal(isBulanDapatDibayar('2026-01-01', tahun, bulan), true, 'future boleh bayar di muka');
+  assert.equal(isBulanDapatDibayar('2027-01-01', tahun, bulan), false, 'sebelum masuk tetap ditolak');
+  assert.equal(isBulanDapatDibayar('2026-01-01', 2024, 3, '2024-02-10'), false, 'setelah keluar ditolak');
+});
+
+test('normalisasi tanggal menerima Date/ISO mysql2 dan urutan bulan lintas tahun', () => {
+  assert.equal(normalisasiTanggal('2026-11-29'), '2026-11-29');
+  assert.equal(normalisasiTanggal(new Date(2024, 7, 10)), '2024-08-10');
+  const dariIso = normalisasiTanggal('2026-11-29T17:00:00.000Z');
+  assert.equal(dariIso, normalisasiTanggal(new Date('2026-11-29T17:00:00.000Z')));
+  assert.match(String(dariIso), /^\d{4}-\d{2}-\d{2}$/);
+  assert.equal(normalisasiTanggal('29/11/2026'), undefined);
+  assert.equal(isAfterKeluar(new Date(2024, 7, 10), 2024, 9), true);
+  assert.equal(isAfterKeluar(new Date(2024, 7, 10), 2024, 8), false);
+  assert.equal(urutanBulan(2026, 1) < urutanBulan(2027, 1), true);
+  assert.equal(urutanBulan(2026, 12) + 1, urutanBulan(2027, 1));
+});
+
+test('periode nonaktif format selesai bersifat inklusif pada kedua ujung', () => {
+  const periode = [{ mulai: '2026-03-10', selesai: '2026-06-05' }];
+  assert.equal(isBulanGapNonaktif(periode, 2026, 3), true);
+  assert.equal(isBulanGapNonaktif(periode, 2026, 5), true);
+  assert.equal(isBulanGapNonaktif(periode, 2026, 6), true);
+  assert.equal(isBulanGapNonaktif(periode, 2026, 7), false);
+  assert.equal(isBulanDapatDibayar('2026-01-01', 2026, 6, undefined, periode), false);
+  assert.equal(isBulanDapatDibayar('2026-01-01', 2026, 7, undefined, periode), true);
 });

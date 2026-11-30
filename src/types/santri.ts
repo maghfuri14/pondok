@@ -1,10 +1,16 @@
 export type KategoriSantri = 'Mukim' | 'Nduduk' | 'Kilatan';
 export type StatusSantri = 'Aktif' | 'Tidak Aktif';
 
-/** Satu periode santri tidak aktif: mulai menonaktifkan s/d diaktifkan kembali. */
+/**
+ * Satu periode santri tidak aktif.
+ * - `selesai`: bulan terakhir yang TIDAK ditagih (inklusif) — format baru.
+ * - `sampai`: bulan aktif kembali (eksklusif) — format lama, tetap didukung
+ *   agar riwayat yang sudah tersimpan tidak berubah artinya.
+ */
 export interface PeriodeNonaktif {
-  mulai: string;   // tanggal tidak aktif (YYYY-MM-DD)
-  sampai?: string; // tanggal aktif kembali; undefined = masih tidak aktif
+  mulai: string;    // tanggal tidak aktif (YYYY-MM-DD)
+  selesai?: string; // tanggal bulan terakhir tidak aktif (inklusif)
+  sampai?: string;  // legacy: tanggal aktif kembali (bulan ini ditagih lagi)
 }
 
 export interface Santri {

@@ -5,6 +5,7 @@ import { logActivity } from '../audit';
 import { query, withTransaction, type Rows } from '../db';
 import { asyncHandler, badRequest, conflict, notFound } from '../errors';
 import { newId } from '../id';
+import { tarifUntukPeriode } from '../matriks';
 import { ADMIN_ROLES } from '../roles';
 import { bulanTahunWibHariIni, statusDari } from '../keuangan';
 import { requireOneOf, requireText } from '../validation';
@@ -19,16 +20,8 @@ async function tarifSyahriyah(kategori: string, tahun: number, bulan: number): P
       ? JSON.parse(settings[0].nilai)
       : settings[0].nilai
     : {};
-  let berlaku = nilai as Record<string, any>;
-  if (ym < String(berlaku.periode_mulai || `${tahun}-01`)) {
-    const arsip = await query<Rows>(
-      "SELECT * FROM arsip_tarif WHERE status = 'Diarsipkan' ORDER BY periode_mulai DESC"
-    );
-    const cocok = arsip.find(
-      (a) => ym >= String(a.periode_mulai) && (!a.periode_selesai || ym <= String(a.periode_selesai))
-    );
-    if (cocok) berlaku = cocok as Record<string, any>;
-  }
+  const arsip = await query<Rows>('SELECT * FROM arsip_tarif', []);
+  const berlaku = tarifUntukPeriode(nilai as Record<string, any>, arsip as Record<string, any>[], ym);
   return Number(kategori === 'Nduduk' ? berlaku.syahriyah_nduduk : berlaku.syahriyah_mukim) || 0;
 }
 

@@ -25,7 +25,7 @@ Dokumen ini merangkum perubahan logika bisnis terhadap versi awal, dan mana yang
 - Migrasi diam-diam di `getTarif` (mengubah periode `2025-07`) dihapus. Sesuai keputusan PRD, tidak ada migrasi data lama.
 
 ## 5. Tunggakan dan laporan
-- Tagihan syahriyah hanya dihitung mulai bulan masuk santri sampai bulan berjalan. Sebelumnya bulan sebelum masuk dan bulan mendatang ikut dihitung sebagai tunggakan.
+- Tagihan syahriyah hanya dihitung mulai bulan masuk santri sampai bulan berjalan. Sebelumnya bulan sebelum masuk dan bulan mendatang ikut dihitung sebagai tunggakan. **Aturan emas (final 2026-11): bulan mendatang tidak menjadi tunggakan, tetapi dapat dibayar di muka** — lihat §17.
 - Tanggal laporan dibaca dari teks `YYYY-MM-DD`, bukan lewat `Date` (sebelumnya bisa bergeser zona waktu).
 - Semua tanggal "hari ini" dan "bulan berjalan" memakai zona waktu lokal (WIB). Sebelumnya memakai UTC, sehingga sebelum pukul 07.00 tanggal default bisa menunjuk hari sebelumnya.
 
@@ -123,6 +123,36 @@ Dokumen ini merangkum perubahan logika bisnis terhadap versi awal, dan mana yang
 - Mencabut keringanan (Super Admin): histori bulan lunas adalah harga mati — pencabutan memotong periode keringanan (`bulan_selesai = bulan pembatalan − 1`), bulan sebelumnya tetap terikat keringanan, bulan setelah pembatalan kembali tarif penuh (server & mode lokal). `getSyahriyahMatrix` tidak recalc bulan yang sudah ada pembayaran/status Lunas.
 - Setiap perubahan tercatat di `activity_log` (aksi `Ubah` / `Hapus`).
 - Smoke test mencakup siklus penuh: tagihan 300rb → 200rb → kembali 300rb.
+
+## 17. Syahriyah: tagihan vs pembayaran, bayar di muka (final 2026-11 — sumber kebenaran)
+Dokumen ini menjadi acuan tunggal untuk frontend, server/API, dan tes. Cadangan sebelum perubahan: `PERBAIKAN_LOGIKA.md.bak-20261130-230744`.
+
+### 17.1 Dua fungsi kelayakan yang berbeda
+- `isBulanDitagihkan()` → **tunggakan & laporan**. True hanya jika bulan ≥ bulan masuk, ≤ bulan berjalan (WIB), tidak setelah keluar, tidak di periode nonaktif. Bulan mendatang **tidak** ditagihkan.
+- `isBulanDapatDibayar()` → **transaksi pembayaran**. Syarat santri sama, tetapi **bulan mendatang diizinkan** (bayar di muka) dan bulan lalu yang belum lunas tetap bisa dilunasi.
+- Keduanya memakai perbandingan urut bulan `tahun*12 + bulan` (aman lintas tahun) dan tanggal yang dinormalisasi ke `YYYY-MM-DD` lokal WIB sebelum divalidasi (`normalisasiTanggal`, menerima `Date`/ISO mysql2).
+- `tanggal_keluar` tetap disimpan sebagai catatan terakhir; bila ada riwayat `periode_nonaktif`, riwayat yang menjadi acuan (santri bisa aktif kembali setelahnya).
+
+### 17.2 Periode tidak aktif
+- Format baru `selesai`: bulan `mulai` s.d. `selesai` **inklusif** tidak ditagih dan tidak bisa dibayar.
+- Format lama `sampai` (bulan aktif kembali) tetap didukung agar data lama tidak berubah artinya: bulan `mulai` dan `sampai` tetap ditagih, hanya sela yang tidak.
+- Keduanya dinormalisasi; prioritas `selesai` > `sampai`.
+
+### 17.3 Sumber nilai & harga mati
+- `nominal_tagihan` di `syahriyah_bulan` adalah **sumber kebenaran tunggal**. `sisa = max(0, nominal_tagihan − total_dibayar)`.
+- Hitung ulang `tarifDasar − potongan` **hanya** untuk `status = Belum` **dan** `total_dibayar = 0`. Bulan dengan pembayaranLunas terkunci.
+- Urutan hitung: tarif periode (`arsip Dijadwalkan` yang efektif → tarif aktif → `arsip Diarsipkan` yang efektif), lalu keringanan (`penuh` = tarif, `setengah` = `round(tarif/2)`, `kustom` = `min(max(0, nominal), tarif)`), lalu `nominal_tagihan = max(0, tarif − potongan)`.
+- `tarifUntukPeriode()` server dipakai bersama oleh `matriks.ts`, `keringananRoutes`, dan `sesuaikanTarifDiServer`; sejalan dengan `getTarifForPeriod()` frontend.
+
+### 17.4 Status & transaksi
+- `Belum`: `total_dibayar = 0`, `nominal_tagihan > 0`. `Sebagian` (label UI: **Bayar Sebagian**): `0 < total_dibayar < nominal_tagihan`. `Lunas`: `nominal_tagihan = 0` atau `total_dibayar ≥ nominal_tagihan`.
+- `nominal` pembayaran bulat > 0 dan `≤ sisa` (no-overpay); bulan duplikat dalam satu transaksi ditolak; pembayaran ulang menambah `total_dibayar`.
+- API `POST /api/pembayaran/syahriyah` memakai `isBulanDapatDibayar()`, `INSERT IGNORE` + `SELECT ... FOR UPDATE`, dan `tambahDibayar()` atomik; gagal → rollback seluruh transaksi. Mode lokal memakai `snapshotKeys` dengan aturan sama.
+- Pelunasan selalu mengirim `sisa`, bukan `nominal_tagihan` penuh. Pembatalan memakai `kurangiDibayar()` (`total_dibayar = max(0, total − nominal)`); alias endpoint `POST /api/pembayaran/syahriyah/batal` ditambahkan ke `POST /api/pembayaran/:modul/:id/batalkan`.
+
+### 17.5 Tampilan & laporan
+- Grid tetap 12 bulan Jan–Des urut (kolom tidak bergeser) ditambah navigasi lintas tahun. Bulan sebelum masuk → disabled “Belum Masuk”; setelah keluar/nonaktif → disabled “Tidak Ditagih”; bulan mendatang yang valid → **aktif** dan ditandai “Bayar di Muka”.
+- Tunggakan/laporan hanya memakai `isBulanDitagihkan()`, jadi tidak pernah memasukkan bulan mendatang meskipun sudah dibayar di muka.
 
 ## Belum dikerjakan / di luar cakupan
 - Mode lokal (localStorage, `src/lib/*Service.ts`) masih memakai logika terpisah: pembatalan di mode lokal menghapus data dan belum mengenal alasan. Produksi (mode API) memakai server sebagai satu-satunya sumber kebenaran. Mode lokal hanya untuk demo.
