@@ -149,6 +149,11 @@ pembayaranRoutes.post(
 
       for (const item of items) {
         if (!isBulanDitagihkan(String(santri.tanggal_masuk), item.tahun, item.bulan, santri.tanggal_keluar ? String(santri.tanggal_keluar) : undefined, periods)) {
+          const ym = `${item.tahun}-${String(item.bulan).padStart(2, '0')}`;
+          const currentYm = new Date().toLocaleDateString('sv-SE').slice(0, 7);
+          if (ym > currentYm) {
+            throw badRequest(`Bulan ${item.bulan}/${item.tahun} belum dapat ditagih (bulan mendatang)`);
+          }
           throw badRequest(`Bulan ${item.bulan}/${item.tahun} tidak ditagihkan untuk santri ini`);
         }
       }
