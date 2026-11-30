@@ -90,8 +90,20 @@ async function verifikasiIuranTambahan(
 ): Promise<Array<{ id: string; nama: string; nominal: number }>> {
   const hasil: Array<{ id: string; nama: string; nominal: number }> = [];
   for (const item of tambahan) {
-    const rows = await rowsFrom(conn, 'SELECT nama, tipe, nominal FROM iuran_tambahan WHERE id = ?', [item.id]);
-    const master = rows[0];
+    let rows = await rowsFrom(conn, 'SELECT nama, tipe, nominal FROM iuran_tambahan WHERE id = ?', [item.id]);
+    let master = rows[0];
+    if (!master) {
+      // Klien lama mengirim id baris UI ('i_<timestamp>') bukan id master.
+      // Fallback berdasarkan nama agar transaksi tidak gagal setelah master
+      // diperbarui dari tab/sesi lain; nominal tetap diambil dari master.
+      rows = await rowsFrom(
+        conn,
+        'SELECT nama, tipe, nominal FROM iuran_tambahan WHERE LOWER(TRIM(nama)) = LOWER(TRIM(?))',
+        [item.nama]
+      );
+      if (rows.length > 1) throw badRequest(`Iuran tambahan ${item.nama} ambigu di master`);
+      master = rows[0];
+    }
     if (!master) throw badRequest(`Iuran tambahan ${item.nama} tidak ditemukan di master`);
     if (master.tipe !== 'Keduanya' && master.tipe !== modul) {
       throw badRequest(`Iuran tambahan ${String(master.nama)} tidak berlaku untuk pembayaran ${modul.toLowerCase()}`);

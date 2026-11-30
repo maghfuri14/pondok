@@ -260,6 +260,12 @@ export async function installApiBridge(): Promise<void> {
       await syncFromApi();
     },
     async getIuranTambahan() {
+      // Master bisa berubah dari tab/sesi lain; segarkan cache sebelum dipakai.
+      try {
+        await syncFromApi();
+      } catch {
+        // Pakai cache terakhir bila sinkron gagal (mis. sesi baru berakhir).
+      }
       return localList<IuranTambahanList[number]>('al_hidayah_iuran_tambahan');
     },
     async saveIuranTambahan(list: IuranTambahanList) {

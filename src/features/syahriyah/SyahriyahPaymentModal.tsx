@@ -308,20 +308,31 @@ export const SyahriyahPaymentModal: React.FC<SyahriyahPaymentModalProps> = ({
 
   const handleAddIuranLain = () => {
     const options = iuranTambahanOptions;
-    const first = options[0] || { nama: '', nominal: 0 };
+    const first = options[0] || { id: '', nama: '', nominal: 0 };
     setIuranTambahan((prev) => [
       ...prev,
-      { id: 'i_' + Date.now(), nama: first.nama, nominal: first.nominal },
+      {
+        id: 'i_' + Date.now(), // kunci baris UI, bukan id master
+        master_id: first.id || undefined,
+        nama: first.nama,
+        nominal: first.nominal,
+      },
     ]);
   };
 
   const handleSelectIuranPreset = (id: string, selectedNama: string) => {
     const options = iuranTambahanOptions;
     const found = options.find((o) => o.nama === selectedNama);
-    const nominal = found ? found.nominal : 0;
     setIuranTambahan((prev) =>
       prev.map((item) =>
-        item.id === id ? { ...item, nama: selectedNama, nominal } : item
+        item.id === id
+          ? {
+              ...item,
+              master_id: found?.id || undefined,
+              nama: selectedNama,
+              nominal: found ? found.nominal : 0,
+            }
+          : item
       )
     );
   };
@@ -447,7 +458,10 @@ export const SyahriyahPaymentModal: React.FC<SyahriyahPaymentModalProps> = ({
           tanggal_bayar: tanggalBayar,
           metode,
           keterangan: keterangan.trim() || undefined,
-          iuran_tambahan: iuranTambahan.filter((i) => i.nama.trim() && i.nominal > 0),
+          // Kirim id master, bukan kunci baris UI ('i_<timestamp>').
+          iuran_tambahan: iuranTambahan
+            .filter((i) => i.nama.trim() && i.nominal > 0)
+            .map(({ master_id, ...i }) => ({ ...i, id: master_id || i.id })),
         }
       );
 

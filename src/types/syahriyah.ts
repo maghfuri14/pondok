@@ -18,7 +18,10 @@ export interface SyahriyahItemInput {
 }
 
 export interface IuranTambahanInput {
+  /** Di UI: id baris lokal (React key). Saat dikirim ke API: id master. */
   id: string;
+  /** Id master iuran tambahan; dipakai sebagai `id` saat submit. */
+  master_id?: string;
   nama: string;
   nominal: number;
 }

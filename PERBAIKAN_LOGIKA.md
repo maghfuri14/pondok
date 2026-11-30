@@ -154,6 +154,11 @@ Dokumen ini menjadi acuan tunggal untuk frontend, server/API, dan tes. Cadangan 
 - Grid tetap 12 bulan Jan–Des urut (kolom tidak bergeser) ditambah navigasi lintas tahun. Bulan sebelum masuk → disabled “Belum Masuk”; setelah keluar/nonaktif → disabled “Tidak Ditagih”; bulan mendatang yang valid → **aktif** dan ditandai “Bayar di Muka”.
 - Tunggakan/laporan hanya memakai `isBulanDitagihkan()`, jadi tidak pernah memasukkan bulan mendatang meskipun sudah dibayar di muka.
 
+## 18. Iuran tambahan pada pembayaran (perbaikan 2026-11)
+- ID yang dikirim ke `POST /api/pembayaran/syahriyah` dan `/kilatan` **wajib id master** (`iuran_tambahan.id`), bukan kunci baris UI (`i_<timestamp>`). Modal menyimpan keduanya: `id` untuk React key, `master_id` untuk dikirim ke API.
+- Opsi master disegarkan dari `/api/backup` saat modal membuka agar perubahan dari tab/admin lain langsung terlihat.
+- Untuk klien lama yang masih mengirim id UI, server fallback mencocokkan `nama` (case-insensitive) ke master; nominal tetap memakai nilai master. Nama ganda/ambig ditolak.
+
 ## Belum dikerjakan / di luar cakupan
 - Mode lokal (localStorage, `src/lib/*Service.ts`) masih memakai logika terpisah: pembatalan di mode lokal menghapus data dan belum mengenal alasan. Produksi (mode API) memakai server sebagai satu-satunya sumber kebenaran. Mode lokal hanya untuk demo.
 - Cek konfirmasi bendahara, template kuitansi A5 dan thermal, editor kop surat, backup otomatis dan manual, dan alur desain UI dari PRD.
