@@ -5,6 +5,7 @@ import { logActivity } from '../audit';
 import { query, withTransaction, type Rows } from '../db';
 import { asyncHandler, badRequest, conflict, notFound } from '../errors';
 import { newId } from '../id';
+import { pastikanBarisKilatan, pastikanBarisSyahriyah } from '../matriks';
 import { nextNomorKuitansi, tahunDariTanggal } from '../kuitansi';
 import {
   MATRIKS_KILATAN,
@@ -188,6 +189,7 @@ pembayaranRoutes.post(
       // Update matriks atomik: gagal bila melebihi sisa, lalu seluruh transaksi di-rollback.
       // Urutan kunci baris konsisten (anti-deadlock).
       for (const item of [...items].sort((a, b) => a.tahun - b.tahun || a.bulan - b.bulan)) {
+        await pastikanBarisSyahriyah(conn, santriId, String(santri.kategori), item.tahun, item.bulan);
         await tambahDibayar(
           conn,
           MATRIKS_SYAHRIYAH,
@@ -300,6 +302,7 @@ pembayaranRoutes.post(
       await conn.execute('UPDATE transaksi_kilatan SET kas_id = ? WHERE id = ?', [kasId, id]);
 
       for (const item of [...items].sort((a, b) => a.tahun - b.tahun || a.event.localeCompare(b.event))) {
+        await pastikanBarisKilatan(conn, santriId, item.tahun, item.event);
         await tambahDibayar(
           conn,
           MATRIKS_KILATAN,
