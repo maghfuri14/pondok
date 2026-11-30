@@ -1,6 +1,8 @@
 import { storage } from './storage';
 import { KATEGORI_PEMASUKAN, KATEGORI_PENGELUARAN } from './constants';
 import { readJsonStrict } from './core';
+import { apiRequest, isApiMode } from './apiClient';
+import { syncFromApi } from './apiCache';
 
 /** Key storage yang dikelola dari menu Pengaturan > Kategori Kas. */
 export const KATEGORI_KAS_STORAGE_KEY = 'al_hidayah_kategori_kas';
@@ -65,4 +67,51 @@ export function saveKategoriKas(config: KategoriKasConfig): void {
       pengeluaran: normalizeList(config.pengeluaran, DEFAULT_KATEGORI_KAS.pengeluaran),
     })
   );
+}
+
+export type JenisKategoriKas = keyof KategoriKasConfig;
+
+function tambahLokal(jenis: JenisKategoriKas, nama: string): void {
+  const config = getKategoriKas();
+  if (config[jenis].some((item) => item.toLowerCase() === nama.toLowerCase())) return;
+  saveKategoriKas({ ...config, [jenis]: [...config[jenis], nama] });
+}
+
+function hapusLokal(jenis: JenisKategoriKas, nama: string): void {
+  const config = getKategoriKas();
+  saveKategoriKas({
+    ...config,
+    [jenis]: config[jenis].filter((item) => item !== nama),
+  });
+}
+
+/**
+ * Tambah kategori kas. Di mode API, tabel `kategori_kas` adalah sumber
+ * kebenaran sehingga perubahan wajib dikirim ke server sebelum cache disinkronkan.
+ */
+export async function addKategoriKas(jenis: JenisKategoriKas, nama: string): Promise<void> {
+  const bersih = nama.trim();
+  if (!bersih) throw new Error('Nama kategori wajib diisi');
+
+  if (isApiMode()) {
+    await apiRequest('/api/master/kategori-kas', {
+      method: 'POST',
+      body: JSON.stringify({ jenis, nama: bersih }),
+    });
+    await syncFromApi();
+    return;
+  }
+  tambahLokal(jenis, bersih);
+}
+
+/** Hapus kategori kas (mode API: server menolak bila masih dipakai transaksi). */
+export async function deleteKategoriKas(jenis: JenisKategoriKas, nama: string): Promise<void> {
+  if (isApiMode()) {
+    await apiRequest(`/api/master/kategori-kas/${jenis}/${encodeURIComponent(nama)}`, {
+      method: 'DELETE',
+    });
+    await syncFromApi();
+    return;
+  }
+  hapusLokal(jenis, nama);
 }

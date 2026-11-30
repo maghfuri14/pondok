@@ -10,9 +10,12 @@ import {
   SearchX,
   Lock,
   Paperclip,
+  ReceiptText,
+  Loader2,
 } from 'lucide-react';
 import { Kas } from '../../types/kas';
 import { kasService } from '../../lib/kasService';
+import { buildStrukFromKas } from '../../lib/strukKas';
 import { KasFormModal } from './KasFormModal';
 import { showToast } from '../../components/ui/Toast';
 import { showUndoToast } from '../../components/ui/UndoToast';
@@ -21,6 +24,7 @@ import { formatRupiah, formatSaldo } from '../../lib/formatter';
 import { getKategoriKas } from '../../lib/kategoriKas';
 import { DataTableToolbar, type FilterOption } from '../../components/ui/DataTableToolbar';
 import { exportLaporanToPdf } from '../../lib/exportHelper';
+import { StrukPembayaranCard, StrukData } from '../../components/ui/StrukPembayaranCard';
 
 export const KasListPage: React.FC = () => {
   const [user, setUser] = useState<AuthUser | null>(null);
@@ -45,6 +49,8 @@ export const KasListPage: React.FC = () => {
   const [modalOpen, setModalOpen] = useState(false);
   const [selectedKasId, setSelectedKasId] = useState<string | null>(null);
   const [deleteConfirmKas, setDeleteConfirmKas] = useState<Kas | null>(null);
+  const [strukData, setStrukData] = useState<StrukData | null>(null);
+  const [loadingStrukId, setLoadingStrukId] = useState<string | null>(null);
 
   const loadData = async () => {
     setIsLoading(true);
@@ -192,6 +198,21 @@ export const KasListPage: React.FC = () => {
       showToast(err instanceof Error ? err.message : 'Gagal menghapus transaksi kas', 'error');
     } finally {
       setDeleteConfirmKas(null);
+    }
+  };
+
+  const handleLihatStruk = async (item: Kas) => {
+    if (loadingStrukId) return;
+    setLoadingStrukId(item.id);
+    try {
+      setStrukData(await buildStrukFromKas(item));
+    } catch (err) {
+      showToast(
+        err instanceof Error ? err.message : 'Gagal memuat struk pembayaran',
+        'error'
+      );
+    } finally {
+      setLoadingStrukId(null);
     }
   };
 
@@ -508,6 +529,21 @@ export const KasListPage: React.FC = () => {
                           </a>
                         )}
                         {item.sumber && (
+                          <button
+                            onClick={() => void handleLihatStruk(item)}
+                            disabled={loadingStrukId === item.id}
+                            title="Lihat struk pembayaran"
+                            aria-label={`Lihat struk ${item.kategori_nama}`}
+                            className="p-1.5 rounded-lg text-emerald-600 hover:bg-emerald-50 transition-colors disabled:opacity-40"
+                          >
+                            {loadingStrukId === item.id ? (
+                              <Loader2 className="w-4 h-4 animate-spin" />
+                            ) : (
+                              <ReceiptText className="w-4 h-4" />
+                            )}
+                          </button>
+                        )}
+                        {item.sumber && (
                           <span
                             title="Transaksi dari pembayaran — dibatalkan dari menu asalnya"
                             className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-slate-100 text-[10px] font-semibold text-slate-500"
@@ -587,6 +623,21 @@ export const KasListPage: React.FC = () => {
                         </a>
                       )}
                       {item.sumber && (
+                        <button
+                          type="button"
+                          onClick={() => void handleLihatStruk(item)}
+                          disabled={loadingStrukId === item.id}
+                          className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg border border-emerald-200 text-emerald-700 text-[11px] font-semibold disabled:opacity-40"
+                        >
+                          {loadingStrukId === item.id ? (
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          ) : (
+                            <ReceiptText className="w-3.5 h-3.5" />
+                          )}{' '}
+                          Struk
+                        </button>
+                      )}
+                      {item.sumber && (
                         <span className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-slate-100 text-[10px] font-semibold text-slate-500">
                           <Lock className="w-3 h-3" /> Terkunci
                         </span>
@@ -631,6 +682,23 @@ export const KasListPage: React.FC = () => {
         kasId={selectedKasId}
         onSuccess={loadData}
       />
+
+      {/* Modal Lihat Struk Pembayaran */}
+      {strukData && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-0 sm:p-4">
+          <div
+            className="fixed inset-0 bg-black/50 backdrop-blur-xs transition-opacity"
+            onClick={() => setStrukData(null)}
+          />
+          <div className="relative w-full max-w-2xl bg-white h-full sm:h-auto sm:max-h-[92vh] rounded-none sm:rounded-2xl shadow-2xl flex flex-col z-10 overflow-hidden">
+            <StrukPembayaranCard
+              data={strukData}
+              onClose={() => setStrukData(null)}
+              onNewPayment={() => setStrukData(null)}
+            />
+          </div>
+        </div>
+      )}
 
       {/* Custom Delete Confirmation Modal */}
       {deleteConfirmKas && (

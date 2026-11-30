@@ -78,6 +78,8 @@ import { unduhBackupApi, pulihkanBackupApi } from '../../lib/apiBackup';
 import {
   getKategoriKas,
   saveKategoriKas,
+  addKategoriKas,
+  deleteKategoriKas,
   type KategoriKasConfig,
 } from '../../lib/kategoriKas';
 
@@ -721,38 +723,46 @@ export const PengaturanPage: React.FC = () => {
 ;
 
   // Kategori Kas Handlers
-  const handleAddKatPemasukan = (e: React.FormEvent) => {
+  const handleAddKatPemasukan = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newKatPemasukan.trim()) return;
-    if (kategoriKas.pemasukan.includes(newKatPemasukan.trim())) {
+    const nama = newKatPemasukan.trim();
+    if (!nama) return;
+    if (kategoriKas.pemasukan.some((c) => c.toLowerCase() === nama.toLowerCase())) {
       showToast('Kategori sudah ada', 'error');
       return;
     }
-    const updated = {
-      ...kategoriKas,
-      pemasukan: [...kategoriKas.pemasukan, newKatPemasukan.trim()],
-    };
-    setKategoriKas(updated);
-    saveKategoriKas(updated);
-    setNewKatPemasukan('');
-    showToast('Kategori pemasukan ditambahkan');
+    try {
+      await addKategoriKas('pemasukan', nama);
+      setKategoriKas(getKategoriKas());
+      setNewKatPemasukan('');
+      showToast('Kategori pemasukan ditambahkan');
+    } catch (err) {
+      showToast(
+        err instanceof Error ? err.message : 'Gagal menambahkan kategori pemasukan',
+        'error'
+      );
+    }
   };
 
-  const handleAddKatPengeluaran = (e: React.FormEvent) => {
+  const handleAddKatPengeluaran = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newKatPengeluaran.trim()) return;
-    if (kategoriKas.pengeluaran.includes(newKatPengeluaran.trim())) {
+    const nama = newKatPengeluaran.trim();
+    if (!nama) return;
+    if (kategoriKas.pengeluaran.some((c) => c.toLowerCase() === nama.toLowerCase())) {
       showToast('Kategori sudah ada', 'error');
       return;
     }
-    const updated = {
-      ...kategoriKas,
-      pengeluaran: [...kategoriKas.pengeluaran, newKatPengeluaran.trim()],
-    };
-    setKategoriKas(updated);
-    saveKategoriKas(updated);
-    setNewKatPengeluaran('');
-    showToast('Kategori pengeluaran ditambahkan');
+    try {
+      await addKategoriKas('pengeluaran', nama);
+      setKategoriKas(getKategoriKas());
+      setNewKatPengeluaran('');
+      showToast('Kategori pengeluaran ditambahkan');
+    } catch (err) {
+      showToast(
+        err instanceof Error ? err.message : 'Gagal menambahkan kategori pengeluaran',
+        'error'
+      );
+    }
   };
 
   const handleOpenEditKat = (name: string, type: 'pemasukan' | 'pengeluaran') => {
@@ -786,14 +796,25 @@ export const PengaturanPage: React.FC = () => {
       ...kategoriKas,
       [editKatType]: updatedList,
     };
+    const previousConfig = kategoriKas;
     setKategoriKas(updatedConfig);
     saveKategoriKas(updatedConfig);
 
     // Sinkronkan nama kategori di riwayat transaksi kas (lewat service, bukan storage langsung)
     try {
       await kasService.renameKasKategori(editKatType, editKatOldName, trimmedNew);
+      // Mode API: ambil hasil sinkron server agar cache tidak menyimpan nama lama.
+      setKategoriKas(getKategoriKas());
     } catch (err) {
-      showToast('Gagal menyinkronkan nama kategori pada transaksi kas', 'error');
+      setKategoriKas(previousConfig);
+      saveKategoriKas(previousConfig);
+      showToast(
+        err instanceof Error
+          ? err.message
+          : 'Gagal menyinkronkan nama kategori pada transaksi kas',
+        'error'
+      );
+      return;
     }
 
     setIsEditKatModalOpen(false);
@@ -806,7 +827,7 @@ export const PengaturanPage: React.FC = () => {
     setIsDeleteKatModalOpen(true);
   };
 
-  const handleConfirmDeleteKat = () => {
+  const handleConfirmDeleteKat = async () => {
     if (!deleteKatTargetName) return;
 
     if (kategoriKas[deleteKatType].length <= 1) {
@@ -814,20 +835,25 @@ export const PengaturanPage: React.FC = () => {
       return;
     }
 
-    const previousConfig = kategoriKas;
-    const updatedConfig = {
-      ...kategoriKas,
-      [deleteKatType]: kategoriKas[deleteKatType].filter((c) => c !== deleteKatTargetName),
-    };
-    setKategoriKas(updatedConfig);
-    saveKategoriKas(updatedConfig);
-
-    setIsDeleteKatModalOpen(false);
-    showUndoToast(`Kategori "${deleteKatTargetName}" dihapus`, 'Urungkan', () => {
-      setKategoriKas(previousConfig);
-      saveKategoriKas(previousConfig);
-      showToast(`Kategori "${deleteKatTargetName}" dikembalikan`, 'success');
-    });
+    try {
+      await deleteKategoriKas(deleteKatType, deleteKatTargetName);
+      setKategoriKas(getKategoriKas());
+      setIsDeleteKatModalOpen(false);
+      showUndoToast(`Kategori "${deleteKatTargetName}" dihapus`, 'Urungkan', async () => {
+        try {
+          await addKategoriKas(deleteKatType, deleteKatTargetName);
+          setKategoriKas(getKategoriKas());
+          showToast(`Kategori "${deleteKatTargetName}" dikembalikan`, 'success');
+        } catch (err) {
+          showToast(
+            err instanceof Error ? err.message : 'Gagal mengembalikan kategori',
+            'error'
+          );
+        }
+      });
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Gagal menghapus kategori', 'error');
+    }
   };
 
   // Desain Kwitansi Handlers — dikelola di komponen KwitansiTab

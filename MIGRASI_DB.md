@@ -252,6 +252,21 @@ CREATE TABLE IF NOT EXISTS kategori_kas (
   PRIMARY KEY (jenis, nama)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+-- Kategori default harus sama dengan src/lib/constants.ts. Tanpa seed ini
+-- validasi kas API menolak kategori yang tampil di form (mis. "Infaq").
+INSERT IGNORE INTO kategori_kas (jenis, nama) VALUES
+  ('pemasukan', 'Donasi'),
+  ('pemasukan', 'Infaq'),
+  ('pemasukan', 'Syahriyah'),
+  ('pemasukan', 'Kilatan'),
+  ('pemasukan', 'Lainnya'),
+  ('pengeluaran', 'Listrik & Air'),
+  ('pengeluaran', 'ATK (Alat Tulis)'),
+  ('pengeluaran', 'Konsumsi'),
+  ('pengeluaran', 'Perbaikan'),
+  ('pengeluaran', 'Kebersihan'),
+  ('pengeluaran', 'Lainnya');
+
 -- 9. buku_kas
 CREATE TABLE IF NOT EXISTS buku_kas (
   id            VARCHAR(36) PRIMARY KEY,

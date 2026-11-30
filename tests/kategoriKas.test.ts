@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { installLocalStorage } from './helpers/localStorage';
 import {
   DEFAULT_KATEGORI_KAS,
+  addKategoriKas,
+  deleteKategoriKas,
   getKategoriKas,
   saveKategoriKas,
 } from '../src/lib/kategoriKas';
@@ -30,4 +32,13 @@ test('kategori kas kembali ke default bila data rusak', () => {
   const storage = installLocalStorage();
   storage.setItem('al_hidayah_kategori_kas', '{rusak');
   assert.deepEqual(getKategoriKas(), DEFAULT_KATEGORI_KAS);
+});
+
+test('tambah/hapus kategori mode lokal memperbarui konfigurasi', async () => {
+  installLocalStorage();
+  await addKategoriKas('pemasukan', 'Infaq');
+  assert.ok(getKategoriKas().pemasukan.includes('Infaq'));
+
+  await deleteKategoriKas('pemasukan', 'Infaq');
+  assert.ok(!getKategoriKas().pemasukan.includes('Infaq'));
 });

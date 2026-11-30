@@ -3,7 +3,7 @@ import { Gift, Trash2, X } from 'lucide-react';
 import { Santri } from '../../types/santri';
 import { santriService } from '../../lib/santriService';
 import { showToast } from '../../components/ui/Toast';
-import { getTarifSyahriyah } from '../../lib/syahriyahService';
+import { getTarifSyahriyah, isBulanDapatDibayarUntukSantri } from '../../lib/syahriyahService';
 import { SantriPicker } from '../../components/ui/SantriPicker';
 import { formatRupiah } from '../../lib/formatter';
 import { SyahriyahWaiver, waiverService } from '../../lib/waiverService';
@@ -38,6 +38,37 @@ export const KeringananModal: React.FC<KeringananModalProps> = ({
   const [waivers, setWaivers] = useState<SyahriyahWaiver[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
+
+  const santriTerpilih = useMemo(
+    () => santriList.find((item) => item.id === santriId),
+    [santriList, santriId]
+  );
+
+  // Hanya bulan yang sah untuk santri ini (setelah masuk, belum keluar, dan
+  // bukan periode nonaktif). Mencegah "Tagihan bulan X tidak ditemukan".
+  const bulanTersedia = useMemo(() => {
+    if (!santriTerpilih) return [] as number[];
+    return Array.from({ length: 12 }, (_, i) => i + 1).filter((bulan) =>
+      isBulanDapatDibayarUntukSantri(santriTerpilih, tahunInput, bulan)
+    );
+  }, [santriTerpilih, tahunInput]);
+
+  // Default rentang = bulan sah pertama s.d. terakhir saat santri/tahun berganti.
+  useEffect(() => {
+    if (!bulanTersedia.length) return;
+    setBulanMulai(bulanTersedia[0]);
+    setBulanSelesai(bulanTersedia[bulanTersedia.length - 1]);
+  }, [bulanTersedia]);
+
+  const handleBulanMulaiChange = (value: number) => {
+    setBulanMulai(value);
+    if (value > bulanSelesai) setBulanSelesai(value);
+  };
+
+  const handleBulanSelesaiChange = (value: number) => {
+    setBulanSelesai(value);
+    if (value < bulanMulai) setBulanMulai(value);
+  };
 
   const loadWaivers = async (id: string, year: number) => {
     if (!id) {
@@ -115,6 +146,14 @@ export const KeringananModal: React.FC<KeringananModalProps> = ({
       showToast('Nominal keringanan harus lebih dari 0', 'error');
       return;
     }
+    if (
+      !bulanTersedia.length ||
+      !bulanTersedia.includes(bulanMulai) ||
+      !bulanTersedia.includes(bulanSelesai)
+    ) {
+      showToast('Rentang bulan tidak tersedia untuk santri ini', 'error');
+      return;
+    }
     if (jenis === 'kustom' && nominal > tarifRentang.min) {
       showToast(
         `Nominal keringanan tidak boleh melebihi tarif berlaku (${formatRupiah(tarifRentang.min)})`,
@@ -174,7 +213,7 @@ export const KeringananModal: React.FC<KeringananModalProps> = ({
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="flex-1 overflow-y-auto p-6 space-y-4">
+        <form id="keringanan-form" onSubmit={handleSubmit} className="flex-1 overflow-y-auto p-6 space-y-4">
           <div>
             <label className="block text-xs font-semibold text-slate-700 mb-1">Santri</label>
             <SantriPicker
@@ -205,11 +244,12 @@ export const KeringananModal: React.FC<KeringananModalProps> = ({
               <label className="block text-xs font-semibold text-slate-700 mb-1">Bulan mulai</label>
               <select
                 value={bulanMulai}
-                onChange={(e) => setBulanMulai(Number(e.target.value))}
-                className="w-full px-3 py-2.5 text-sm border border-slate-300 rounded-lg outline-none"
+                onChange={(e) => handleBulanMulaiChange(Number(e.target.value))}
+                disabled={!bulanTersedia.length}
+                className="w-full px-3 py-2.5 text-sm border border-slate-300 rounded-lg outline-none disabled:bg-slate-50 disabled:text-slate-400"
               >
-                {BULAN_NAMES.map((name, index) => (
-                  <option key={name} value={index + 1}>{name}</option>
+                {bulanTersedia.map((bulan) => (
+                  <option key={bulan} value={bulan}>{BULAN_NAMES[bulan - 1]}</option>
                 ))}
               </select>
             </div>
@@ -217,15 +257,22 @@ export const KeringananModal: React.FC<KeringananModalProps> = ({
               <label className="block text-xs font-semibold text-slate-700 mb-1">Bulan selesai</label>
               <select
                 value={bulanSelesai}
-                onChange={(e) => setBulanSelesai(Number(e.target.value))}
-                className="w-full px-3 py-2.5 text-sm border border-slate-300 rounded-lg outline-none"
+                onChange={(e) => handleBulanSelesaiChange(Number(e.target.value))}
+                disabled={!bulanTersedia.length}
+                className="w-full px-3 py-2.5 text-sm border border-slate-300 rounded-lg outline-none disabled:bg-slate-50 disabled:text-slate-400"
               >
-                {BULAN_NAMES.map((name, index) => (
-                  <option key={name} value={index + 1}>{name}</option>
+                {bulanTersedia.map((bulan) => (
+                  <option key={bulan} value={bulan}>{BULAN_NAMES[bulan - 1]}</option>
                 ))}
               </select>
             </div>
           </div>
+
+          {santriId && bulanTersedia.length === 0 && (
+            <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
+              Tidak ada bulan tagihan aktif untuk santri ini pada tahun {tahunInput}. Periksa tanggal masuk/keluar santri.
+            </div>
+          )}
 
           <div>
             <label className="block text-xs font-semibold text-slate-700 mb-1">Jenis keringanan</label>
@@ -334,9 +381,9 @@ export const KeringananModal: React.FC<KeringananModalProps> = ({
             Tutup
           </button>
           <button
-            type="button"
-            onClick={(e) => void handleSubmit(e as unknown as React.FormEvent)}
-            disabled={isLoading || isSaving || !santriId || bentrok}
+            type="submit"
+            form="keringanan-form"
+            disabled={isLoading || isSaving || !santriId || bentrok || bulanTersedia.length === 0}
             className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#059669] text-white text-xs font-semibold disabled:opacity-50"
           >
             <Gift className="w-4 h-4" />

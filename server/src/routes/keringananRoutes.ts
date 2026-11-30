@@ -5,10 +5,16 @@ import { logActivity } from '../audit';
 import { query, withTransaction, type Rows } from '../db';
 import { asyncHandler, badRequest, conflict, notFound } from '../errors';
 import { newId } from '../id';
-import { tarifUntukPeriode } from '../matriks';
+import { pastikanBarisSyahriyah, tarifUntukPeriode } from '../matriks';
 import { ADMIN_ROLES } from '../roles';
 import { bulanTahunWibHariIni, statusDari } from '../keuangan';
-import { requireOneOf, requireText } from '../validation';
+import {
+  isBulanDapatDibayar,
+  normalisasiTanggal,
+  requireOneOf,
+  requireText,
+  type PeriodeNonaktifInput,
+} from '../validation';
 
 type Row = Record<string, any>;
 
@@ -46,6 +52,16 @@ function parseSnapshot(value: unknown): Record<string, number> {
     }
   }
   return value as Record<string, number>;
+}
+
+/** Riwayat periode nonaktif santri (kolom `selesai` baru & `sampai` legacy). */
+async function loadPeriods(conn: PoolConnection, santriId: string): Promise<PeriodeNonaktifInput[]> {
+  const rows = await rowsOf(conn, 'SELECT * FROM santri_periode_nonaktif WHERE santri_id = ?', [santriId]);
+  return rows.map((row) => ({
+    mulai: normalisasiTanggal(row.mulai),
+    ...(row.selesai ? { selesai: normalisasiTanggal(row.selesai) } : {}),
+    ...(row.sampai ? { sampai: normalisasiTanggal(row.sampai) } : {}),
+  }));
 }
 
 export const keringananRoutes = Router();
@@ -103,9 +119,27 @@ keringananRoutes.post(
     const result = await withTransaction(async (conn) => {
       // Kunci baris santri PERTAMA: serialisasi keringanan per santri, sehingga
       // dua pemberian bersamaan tidak lolos cek tumpang-tindih secara bersamaan.
-      const santriList = await rowsOf(conn, 'SELECT id, nama, kategori FROM santri WHERE id = ? FOR UPDATE', [santriId]);
+      const santriList = await rowsOf(
+        conn,
+        'SELECT id, nama, kategori, tanggal_masuk, tanggal_keluar FROM santri WHERE id = ? FOR UPDATE',
+        [santriId]
+      );
       const santri = santriList[0];
       if (!santri) throw notFound('Data santri tidak ditemukan');
+
+      // Validasi periode aktif SEBELUM membuat baris matriks. Bulan sebelum
+      // santri masuk / setelah keluar / saat nonaktif tidak boleh diberi
+      // keringanan karena bukan tagihan yang sah.
+      const periods = await loadPeriods(conn, santriId);
+      const tanggalMasuk = normalisasiTanggal(santri.tanggal_masuk);
+      const tanggalKeluar = normalisasiTanggal(santri.tanggal_keluar);
+      for (let bulan = bulanMulai; bulan <= bulanSelesai; bulan += 1) {
+        if (!isBulanDapatDibayar(tanggalMasuk, tahun, bulan, tanggalKeluar, periods)) {
+          throw badRequest(
+            `Bulan ${bulan}/${tahun} bukan periode aktif santri; keringanan tidak dapat diberikan`
+          );
+        }
+      }
 
       const tarifList: number[] = [];
       for (let bulan = bulanMulai; bulan <= bulanSelesai; bulan += 1) {
@@ -119,6 +153,9 @@ keringananRoutes.post(
 
       const snapshot: Record<string, number> = {};
       for (let bulan = bulanMulai; bulan <= bulanSelesai; bulan += 1) {
+        // Santri baru (dibuat lewat API) belum punya baris matriks. Buat baris
+        // untuk bulan aktif yang sah, sama seperti alur pembayaran.
+        await pastikanBarisSyahriyah(conn, santriId, String(santri.kategori), tahun, bulan);
         const matrixList = await rowsOf(
           conn,
           `SELECT id, nominal_tagihan, total_dibayar, keringanan FROM syahriyah_bulan

@@ -9,7 +9,7 @@ import {
 } from '../../lib/pdfHelper';
 import { pengaturanService } from '../../lib/pengaturanService';
 import { kopSuratService } from '../../lib/kopSuratService';
-import { formatRupiah } from '../../lib/formatter';
+import { formatRupiah, formatTanggalStruk } from '../../lib/formatter';
 import { ProfilPondok } from '../../types/pengaturan';
 import { KwitansiConfig } from '../../lib/pdfHelper';
 
@@ -282,7 +282,7 @@ export const StrukPembayaranCard: React.FC<StrukPembayaranCardProps> = ({
             </div>
             <div className="space-y-0.5 sm:text-right">
               <div>
-                <span className="font-bold">Tanggal Bayar</span>: {data.tanggalBayar}
+                <span className="font-bold">Tanggal Bayar</span>: {formatTanggalStruk(data.tanggalBayar)}
               </div>
               <div>
                 <span className="font-bold">Metode</span>: {data.metode || 'Tunai'}
@@ -347,7 +347,7 @@ export const StrukPembayaranCard: React.FC<StrukPembayaranCardProps> = ({
               </div>
               <div className="w-[34%] text-center">
                 <div>
-                  {(config.kota_kuitansi || 'Pare').trim()}, {data.tanggalBayar}
+                  {(config.kota_kuitansi || 'Pare').trim()}, {formatTanggalStruk(data.tanggalBayar)}
                 </div>
                 <div>
                   {config.gelar_penandatangan || 'Bendahara Pondok'},

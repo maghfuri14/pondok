@@ -6,6 +6,7 @@ import {
   formatThousand,
   parseThousand,
   formatTanggalTable,
+  formatTanggalStruk,
 } from '../src/lib/formatter';
 
 test('formatRupiah tidak menampilkan tagihan negatif', () => {
@@ -25,6 +26,14 @@ test('formatTanggalTable memakai format dd-mmm-yyyy', () => {
   assert.equal(formatTanggalTable(''), '-');
   assert.equal(formatTanggalTable(undefined), '-');
   assert.equal(formatTanggalTable('bukan-tanggal'), 'bukan-tanggal');
+});
+
+test('formatTanggalStruk memakai format dd-MMMM-yyyy', () => {
+  assert.equal(formatTanggalStruk('2026-12-01'), '01-Desember-2026');
+  assert.equal(formatTanggalStruk('2026-05-07'), '07-Mei-2026');
+  assert.equal(formatTanggalStruk(''), '-');
+  assert.equal(formatTanggalStruk(undefined), '-');
+  assert.equal(formatTanggalStruk('bukan-tanggal'), 'bukan-tanggal');
 });
 
 test('formatThousand dan parseThousand menangani input ribuan', () => {

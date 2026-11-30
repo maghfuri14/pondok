@@ -262,6 +262,11 @@ masterRoutes.put('/kategori-kas/:jenis/:namaLama', requireAuth, requireRole(...A
 masterRoutes.post('/kategori-kas', requireAuth, requireRole(...ADMIN_ROLES), asyncHandler(async (req, res) => {
   const jenis = requireOneOf(req.body?.jenis, ['pemasukan', 'pengeluaran'] as const, 'Jenis');
   const nama = requireText(req.body?.nama, 'Nama kategori');
+  const sudahAda = await query<Rows>(
+    'SELECT 1 AS ada FROM kategori_kas WHERE jenis = ? AND LOWER(nama) = LOWER(?)',
+    [jenis, nama]
+  );
+  if (sudahAda[0]) throw conflict('Kategori sudah ada');
   await execute('INSERT INTO kategori_kas (jenis, nama) VALUES (?, ?)', [jenis, nama]);
   res.status(201).json({ data: { jenis, nama } });
 }));

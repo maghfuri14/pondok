@@ -4,7 +4,7 @@ import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { pengaturanService } from './pengaturanService';
 import { kopSuratService } from './kopSuratService';
-import { formatRupiah } from './formatter';
+import { formatRupiah, formatTanggalStruk } from './formatter';
 import { ProfilPondok } from '../types/pengaturan';
 import { Santri } from '../types/santri';
 import { showToast } from '../components/ui/Toast';
@@ -176,17 +176,8 @@ const MONTH_NAMES_IND = [
 ];
 
 function formatDateIndo(dateStr: string): string {
-  if (!dateStr) return '';
-  const parts = dateStr.split('-');
-  if (parts.length === 3) {
-    const year = parts[0];
-    const monthIndex = parseInt(parts[1], 10) - 1;
-    const day = parseInt(parts[2], 10);
-    if (monthIndex >= 0 && monthIndex < 12) {
-      return `${day} ${MONTH_NAMES_IND[monthIndex]} ${year}`;
-    }
-  }
-  return dateStr;
+  // Samakan tanggal struk layar, PDF, dan cetak: dd-MMMM-yyyy.
+  return dateStr ? formatTanggalStruk(dateStr) : '';
 }
 
 async function parseInputData(
