@@ -210,8 +210,11 @@ export const syahriyahService = {
     const matrix = await Promise.all(santriList.map(async (s) => {
       let records: SyahriyahBulan[];
 
-      if (stored[s.id] && stored[s.id][tahun]) {
-        records = await Promise.all(stored[s.id][tahun].map(async (r) => {
+      const storedYear = stored[s.id]?.[tahun] ?? [];
+      const byBulan = new Map(storedYear.map((r) => [r.bulan, r]));
+      records = await Promise.all(Array.from({ length: 12 }, (_, i) => i + 1).map(async (bulan) => {
+        const r = byBulan.get(bulan);
+        if (r) {
           // Histori adalah harga mati: sudah ada pembayaran (atau status
           // Lunas) → jangan kalkulasi ulang, angka dan status kuncian tetap.
           // (Ini melindungi bulan lunas sebelum keringanan dicabut.)
@@ -232,12 +235,28 @@ export const syahriyahService = {
           if (nominal === 0) status = 'Lunas';
 
           return { ...r, nominal_tagihan: nominal, total_dibayar: 0, status };
-        }));
-      } else {
-        // Buat tahun kosong, tapi hilangkan bulan sebelum tanggal masuk santri
-        const emptyYear = await createEmptySyahriyahYear(s.kategori, tahun);
-        records = emptyYear.filter((r) => !isBeforeEntry(s.tanggal_masuk, r.tahun, r.bulan));
-      }
+        }
+
+        // Bulan belum ada di storage/API: buat default. Bulan sebelum masuk
+        // tetap ada agar grid 12 bulan sejajar; UI menandainya "Belum Masuk".
+        const tarifDasar = await getTarifSyahriyah(s.kategori, tahun, bulan);
+        const hasil = hitungTagihan({
+          tarifDasar,
+          waivers,
+          santriId: s.id,
+          tahun,
+          bulan,
+          sudahDibayar: 0,
+        });
+        const nominal = hasil.tagihanBersih;
+        return {
+          tahun,
+          bulan,
+          nominal_tagihan: nominal,
+          total_dibayar: 0,
+          status: nominal === 0 ? ('Lunas' as StatusSyahriyah) : ('Belum' as StatusSyahriyah),
+        };
+      }));
 
       return { santri: s, records };
     }));
