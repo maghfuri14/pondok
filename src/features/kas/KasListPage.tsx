@@ -545,10 +545,12 @@ export const KasListPage: React.FC = () => {
                         )}
                         {item.sumber && (
                           <span
-                            title="Transaksi dari pembayaran — dibatalkan dari menu asalnya"
-                            className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-slate-100 text-[10px] font-semibold text-slate-500"
+                            title="Terkunci — transaksi dari pembayaran, dibatalkan dari menu asalnya"
+                            role="img"
+                            aria-label="Terkunci"
+                            className="inline-flex items-center p-1.5 rounded-md bg-slate-100 text-slate-500"
                           >
-                            <Lock className="w-3 h-3" /> Terkunci
+                            <Lock className="w-3.5 h-3.5" />
                           </span>
                         )}
                         {!isPemilik && !item.sumber && (
@@ -627,19 +629,25 @@ export const KasListPage: React.FC = () => {
                           type="button"
                           onClick={() => void handleLihatStruk(item)}
                           disabled={loadingStrukId === item.id}
-                          className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg border border-emerald-200 text-emerald-700 text-[11px] font-semibold disabled:opacity-40"
+                          title="Lihat struk pembayaran"
+                          aria-label={`Lihat struk ${item.kategori_nama}`}
+                          className="p-1.5 rounded-lg border border-emerald-200 text-emerald-700 hover:bg-emerald-50 transition-colors disabled:opacity-40"
                         >
                           {loadingStrukId === item.id ? (
                             <Loader2 className="w-3.5 h-3.5 animate-spin" />
                           ) : (
                             <ReceiptText className="w-3.5 h-3.5" />
-                          )}{' '}
-                          Struk
+                          )}
                         </button>
                       )}
                       {item.sumber && (
-                        <span className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-slate-100 text-[10px] font-semibold text-slate-500">
-                          <Lock className="w-3 h-3" /> Terkunci
+                        <span
+                          title="Terkunci — transaksi dari pembayaran, dibatalkan dari menu asalnya"
+                          role="img"
+                          aria-label="Terkunci"
+                          className="inline-flex items-center p-1.5 rounded-md bg-slate-100 text-slate-500"
+                        >
+                          <Lock className="w-3.5 h-3.5" />
                         </span>
                       )}
                       {!isPemilik && !item.sumber && (
