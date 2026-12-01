@@ -18,7 +18,12 @@ import {
   getMasterIuranAktif,
 } from '../../lib/iuranPembayaranService';
 import { santriService } from '../../lib/santriService';
-import { formatRupiah, formatThousand, parseThousand } from '../../lib/formatter';
+import {
+  formatRupiah,
+  formatTanggalStruk,
+  formatThousand,
+  parseThousand,
+} from '../../lib/formatter';
 import { showToast } from '../../components/ui/Toast';
 import { authStore, AuthUser } from '../../store/authStore';
 import { StrukPembayaranCard, StrukData } from '../../components/ui/StrukPembayaranCard';
@@ -268,7 +273,7 @@ const IuranListPage: React.FC = () => {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!iuranId) {
-      showToast('Pilih program iuran', 'error');
+      showToast('Pilih iuran', 'error');
       return;
     }
     if (!namaPembayar.trim()) {
@@ -343,7 +348,7 @@ const IuranListPage: React.FC = () => {
         <div>
           <h1 className="text-2xl font-bold text-[#0F172A] tracking-tight">Iuran</h1>
           <p className="text-sm text-slate-500 mt-1">
-            Catat pembayaran program iuran (Haul, dll). Santri maupun non-santri; cicil dengan mencatat ulang.
+            Catat pembayaran iuran (Haul, dll). Santri maupun non-santri; cicil dengan mencatat ulang.
           </p>
         </div>
         {!isPemilik && (
@@ -362,22 +367,22 @@ const IuranListPage: React.FC = () => {
         searchQuery={search}
         onSearchChange={setSearch}
         activeFilters={{
-          program: filterIuran === 'Semua' ? '' : filterIuran,
+          iuran: filterIuran === 'Semua' ? '' : filterIuran,
           tahun: filterTahun === 'Semua' ? '' : filterTahun,
           metode: filterMetode === 'Semua' ? '' : filterMetode,
         }}
         onClearFilter={(key) => {
-          if (key === 'program') setFilterIuran('Semua');
+          if (key === 'iuran') setFilterIuran('Semua');
           if (key === 'tahun') setFilterTahun('Semua');
           if (key === 'metode') setFilterMetode('Semua');
         }}
         filterOptions={[
-          { key: 'program', title: 'Program', options: masterList.map((m) => m.nama) },
+          { key: 'iuran', title: 'Iuran', options: masterList.map((m) => m.nama) },
           { key: 'tahun', title: 'Tahun', options: tahunTersedia },
           { key: 'metode', title: 'Metode', options: metodeTersedia },
         ] as FilterOption[]}
         onApplyFilters={(filters) => {
-          setFilterIuran(filters.program || 'Semua');
+          setFilterIuran(filters.iuran || 'Semua');
           setFilterTahun(filters.tahun || 'Semua');
           setFilterMetode(filters.metode || 'Semua');
         }}
@@ -389,7 +394,7 @@ const IuranListPage: React.FC = () => {
             <thead>
               <tr className="bg-slate-50 text-slate-600 border-b border-slate-200">
                 <th className="px-4 py-3 font-semibold">Tanggal</th>
-                <th className="px-4 py-3 font-semibold">Program</th>
+                <th className="px-4 py-3 font-semibold">Iuran</th>
                 <th className="px-4 py-3 font-semibold">Pembayar</th>
                 <th className="px-4 py-3 font-semibold">Periode</th>
                 <th className="px-4 py-3 font-semibold text-right">Nominal</th>
@@ -410,7 +415,9 @@ const IuranListPage: React.FC = () => {
               ) : (
                 paginated.map((r) => (
                   <tr key={r.id} className="hover:bg-slate-50/70">
-                    <td className="px-4 py-3 whitespace-nowrap text-slate-700">{r.tanggal_bayar}</td>
+                    <td className="px-4 py-3 whitespace-nowrap text-slate-700">
+                      {formatTanggalStruk(r.tanggal_bayar)}
+                    </td>
                     <td className="px-4 py-3 font-medium text-slate-900">{r.iuran_nama}</td>
                     <td className="px-4 py-3">
                       <div className="font-medium text-slate-800">{r.nama_pembayar}</div>
@@ -476,7 +483,7 @@ const IuranListPage: React.FC = () => {
                   </span>
                 </div>
                 <div className="text-[11px] text-slate-500">
-                  {r.tanggal_bayar} • {formatPeriodeRecord(r)}
+                  {formatTanggalStruk(r.tanggal_bayar)} • {formatPeriodeRecord(r)}
                 </div>
                 <div className="flex items-center justify-end gap-1 pt-1">
                   <button
@@ -554,7 +561,7 @@ const IuranListPage: React.FC = () => {
               <div>
                 <h2 className="text-lg font-bold text-[#0F172A]">Catat Pembayaran Iuran</h2>
                 <p className="text-xs text-slate-500">
-                  Cicil dengan mencatat pembayaran lagi. Total tidak boleh melebihi nominal program.
+                  Cicil dengan mencatat pembayaran lagi. Total tidak boleh melebihi nominal iuran.
                 </p>
               </div>
               <button
@@ -575,7 +582,7 @@ const IuranListPage: React.FC = () => {
                 <>
                   <div>
                     <label className="block font-semibold text-slate-700 mb-1">
-                      Program Iuran <span className="text-red-500">*</span>
+                      Iuran <span className="text-red-500">*</span>
                     </label>
                     <select
                       value={iuranId}

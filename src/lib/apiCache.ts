@@ -117,7 +117,19 @@ export async function syncFromApi(): Promise<void> {
   simpan('al_hidayah_kilatan', groupMatrix(sebagaiArray(d.kilatan_bulan), 'event'));
   simpan('al_hidayah_syahriyah_transaksi', sebagaiArray(d.transaksi_syahriyah).map(mapTransaksi));
   simpan('al_hidayah_kilatan_transaksi', sebagaiArray(d.transaksi_kilatan).map(mapTransaksi));
-  simpan('al_hidayah_iuran_pembayaran', sebagaiArray(d.iuran_pembayaran));
+  // Tabel DB hanya menyimpan iuran_id, sedangkan UI/struk memakai iuran_nama.
+  // Tanpa penggabungan ini, baris iuran tampil kosong di mode API.
+  const iuranNamaById = new Map<string, string>();
+  for (const row of sebagaiArray(d.master_iuran)) {
+    iuranNamaById.set(String(row.id), String(row.nama ?? ''));
+  }
+  simpan(
+    'al_hidayah_iuran_pembayaran',
+    sebagaiArray(d.iuran_pembayaran).map((row) => ({
+      ...row,
+      iuran_nama: String(row.iuran_nama ?? iuranNamaById.get(String(row.iuran_id)) ?? ''),
+    }))
+  );
   simpan('al_hidayah_iuran_tambahan', sebagaiArray(d.iuran_tambahan));
   simpan('al_hidayah_kas', sebagaiArray(d.buku_kas).map(mapKas));
 

@@ -166,6 +166,11 @@ Dokumen ini menjadi acuan tunggal untuk frontend, server/API, dan tes. Cadangan 
 - **Keringanan hanya untuk bulan aktif.** Server menolak bulan sebelum masuk, setelah keluar, atau di periode nonaktif. Untuk bulan aktif yang belum punya baris `syahriyah_bulan` (mis. santri baru via API), server membuat baris lewat `pastikanBarisSyahriyah()` sebelum menerapkan potongan. Form hanya menampilkan bulan yang sah dan default rentangnya adalah bulan sah pertama–terakhir, sehingga tidak lagi muncul `Tagihan bulan X/YYYY tidak ditemukan`.
 - **Kategori kas.** `kategori_kas` di-seed dengan kategori default yang sama dengan `src/lib/constants.ts` (`MIGRASI_DB.md`, `INSERT IGNORE`). Tambah/hapus kategori di Pengaturan kini menulis ke API (`POST`/`DELETE /api/master/kategori-kas`) lalu menyinkronkan cache, bukan hanya localStorage; undo menghapus juga mengembalikan lewat API. Server menolak nama duplikat (case-insensitive).
 
+## 20. Data table Iuran (2026-12-01)
+- Mode API: `syncFromApi()` menggabungkan `iuran_nama` dari `master_iuran` berdasarkan `iuran_id`. Tabel DB hanya menyimpan `iuran_id`, jadi tanpa ini kolom/nama iuran kosong dan filter iuran tidak bekerja.
+- Label kolom & filter di halaman Iuran diubah dari **Program** menjadi **Iuran**; teks form terkait diselaraskan.
+- Tanggal di data table dan kartu mobile Iuran memakai `formatTanggalStruk()` (`dd-MMMM-yyyy`), sama dengan struk.
+
 ## Belum dikerjakan / di luar cakupan
 - Mode lokal (localStorage, `src/lib/*Service.ts`) masih memakai logika terpisah: pembatalan di mode lokal menghapus data dan belum mengenal alasan. Produksi (mode API) memakai server sebagai satu-satunya sumber kebenaran. Mode lokal hanya untuk demo.
 - Cek konfirmasi bendahara, template kuitansi A5 dan thermal, editor kop surat, backup otomatis dan manual, dan alur desain UI dari PRD.

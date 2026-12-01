@@ -1,6 +1,9 @@
 import { afterEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { ApiError, apiRequest, setCsrfToken } from '../src/lib/apiClient';
+import { syncFromApi } from '../src/lib/apiCache';
+import { storage } from '../src/lib/storage';
+import { installLocalStorage } from './helpers/localStorage';
 
 const fetchAsli = globalThis.fetch;
 
@@ -54,4 +57,20 @@ test('apiRequest memberi pesan koneksi saat fetch gagal', async () => {
     () => apiRequest('/api/master/santri'),
     (err: unknown) => err instanceof ApiError && err.status === 0 && /terhubung ke server/i.test(err.message)
   );
+});
+
+test('syncFromApi mengisi iuran_nama dari master saat cache iuran dibaca', async () => {
+  stubFetch(200, JSON.stringify({
+    data: {
+      master_iuran: [{ id: 'm1', nama: 'Haul', status: 'Aktif' }],
+      iuran_pembayaran: [{ id: 'ip1', iuran_id: 'm1', nama_pembayar: 'Bancaktt', nominal: 30000 }],
+    },
+  }));
+  installLocalStorage();
+  storage.clear();
+
+  await syncFromApi();
+
+  const rows = JSON.parse(storage.getItem('al_hidayah_iuran_pembayaran') || '[]');
+  assert.equal(rows[0]?.iuran_nama, 'Haul');
 });
