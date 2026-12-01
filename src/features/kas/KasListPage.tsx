@@ -545,12 +545,11 @@ export const KasListPage: React.FC = () => {
                         )}
                         {item.sumber && (
                           <span
-                            title="Terkunci — transaksi dari pembayaran, dibatalkan dari menu asalnya"
-                            role="img"
-                            aria-label="Terkunci"
-                            className="inline-flex items-center p-1.5 rounded-md bg-slate-100 text-slate-500"
+                            title="Transaksi dari pembayaran — dibatalkan dari menu asalnya"
+                            aria-label="Transaksi terkunci"
+                            className="inline-flex items-center justify-center p-1.5 rounded-md bg-slate-100 text-slate-500"
                           >
-                            <Lock className="w-3.5 h-3.5" />
+                            <Lock className="w-4 h-4" />
                           </span>
                         )}
                         {!isPemilik && !item.sumber && (
@@ -618,10 +617,11 @@ export const KasListPage: React.FC = () => {
                           href={item.bukti}
                           target="_blank"
                           rel="noreferrer"
+                          title="Lihat bukti transaksi"
                           aria-label={`Lihat bukti ${item.kategori_nama}`}
-                          className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg border border-sky-200 text-sky-700 text-[11px] font-semibold"
+                          className="inline-flex items-center justify-center p-2 rounded-lg border border-sky-200 text-sky-700"
                         >
-                          <Paperclip className="w-3.5 h-3.5" /> Bukti
+                          <Paperclip className="w-4 h-4" />
                         </a>
                       )}
                       {item.sumber && (
@@ -631,23 +631,22 @@ export const KasListPage: React.FC = () => {
                           disabled={loadingStrukId === item.id}
                           title="Lihat struk pembayaran"
                           aria-label={`Lihat struk ${item.kategori_nama}`}
-                          className="p-1.5 rounded-lg border border-emerald-200 text-emerald-700 hover:bg-emerald-50 transition-colors disabled:opacity-40"
+                          className="inline-flex items-center justify-center p-2 rounded-lg border border-emerald-200 text-emerald-700 disabled:opacity-40"
                         >
                           {loadingStrukId === item.id ? (
-                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                            <Loader2 className="w-4 h-4 animate-spin" />
                           ) : (
-                            <ReceiptText className="w-3.5 h-3.5" />
+                            <ReceiptText className="w-4 h-4" />
                           )}
                         </button>
                       )}
                       {item.sumber && (
                         <span
-                          title="Terkunci — transaksi dari pembayaran, dibatalkan dari menu asalnya"
-                          role="img"
-                          aria-label="Terkunci"
-                          className="inline-flex items-center p-1.5 rounded-md bg-slate-100 text-slate-500"
+                          title="Transaksi dari pembayaran — dibatalkan dari menu asalnya"
+                          aria-label="Transaksi terkunci"
+                          className="inline-flex items-center justify-center p-2 rounded-lg bg-slate-100 text-slate-500"
                         >
-                          <Lock className="w-3.5 h-3.5" />
+                          <Lock className="w-4 h-4" />
                         </span>
                       )}
                       {!isPemilik && !item.sumber && (
@@ -657,18 +656,22 @@ export const KasListPage: React.FC = () => {
                             setSelectedKasId(item.id);
                             setModalOpen(true);
                           }}
-                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 text-slate-700 text-[11px] font-semibold"
+                          title="Edit Transaksi"
+                          aria-label="Edit transaksi kas"
+                          className="inline-flex items-center justify-center p-2 rounded-lg border border-slate-200 text-slate-700"
                         >
-                          <Edit className="w-3.5 h-3.5" /> Edit
+                          <Edit className="w-4 h-4" />
                         </button>
                       )}
                       {isSuperAdmin && !item.sumber && (
                         <button
                           type="button"
                           onClick={() => setDeleteConfirmKas(item)}
-                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-red-200 text-red-700 text-[11px] font-semibold"
+                          title="Hapus Transaksi"
+                          aria-label="Hapus transaksi kas"
+                          className="inline-flex items-center justify-center p-2 rounded-lg border border-red-200 text-red-700"
                         >
-                          <Trash2 className="w-3.5 h-3.5" /> Hapus
+                          <Trash2 className="w-4 h-4" />
                         </button>
                       )}
                     </div>
