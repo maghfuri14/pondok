@@ -158,6 +158,20 @@ export function normalisasiTanggal(value: unknown): string | undefined {
   return undefined;
 }
 
+/**
+ * Tanggal kalender `YYYY-MM-DD` untuk kolom DATE. Berbeda dari `normalisasiTanggal`:
+ * kolom DATE mysql2/API (`YYYY-MM-DDT00:00:00.000Z`) memakai bagian `YYYY-MM-DD`,
+ * bukan hasil konversi timezone ke hari berikutnya.
+ */
+export function tanggalKeYmd(value: unknown): string | undefined {
+  if (value instanceof Date) return normalisasiTanggal(value);
+  if (typeof value !== 'string' || !value.trim()) return undefined;
+  const teks = value.trim();
+  const m = /^(\d{4}-\d{2}-\d{2})(?:$|[T ])/.exec(teks);
+  if (m && isValidCalendarDate(m[1])) return m[1];
+  return undefined;
+}
+
 /** Nomor urut bulan lintas tahun — aman untuk perbandingan Desember → Januari. */
 export function urutanBulan(tahun: number, bulan: number): number {
   return tahun * 12 + bulan;

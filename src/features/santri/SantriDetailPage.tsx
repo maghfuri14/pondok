@@ -28,7 +28,7 @@ import { iuranPembayaranService } from '../../lib/iuranPembayaranService';
 import { waiverService, labelKeringanan, SyahriyahWaiver } from '../../lib/waiverService';
 import { activityLogService, ActivityLogEntry } from '../../lib/activityLogService';
 import { buatPayloadToggleStatus } from '../../lib/santriStatus';
-import { formatRupiah } from '../../lib/formatter';
+import { formatRupiah, formatTanggalTable } from '../../lib/formatter';
 import { todayLocal } from '../../lib/core';
 import { SantriAvatar } from '../../components/ui/SantriAvatar';
 import { SantriFormModal } from './SantriFormModal';
@@ -162,12 +162,7 @@ export const SantriDetailPage: React.FC = () => {
   const formatDate = (dateStr: string) => {
     if (!dateStr) return '-';
     try {
-      const d = new Date(dateStr);
-      return d.toLocaleDateString('id-ID', {
-        day: 'numeric',
-        month: 'long',
-        year: 'numeric',
-      });
+      return formatTanggalTable(dateStr);
     } catch {
       return dateStr;
     }
@@ -175,10 +170,10 @@ export const SantriDetailPage: React.FC = () => {
 
   const formatWaktu = (iso: string) => {
     try {
-      return new Date(iso).toLocaleString('id-ID', {
-        day: '2-digit', month: 'short', year: 'numeric',
-        hour: '2-digit', minute: '2-digit',
-      });
+      const d = new Date(iso);
+      const hh = String(d.getHours()).padStart(2, '0');
+      const mm = String(d.getMinutes()).padStart(2, '0');
+      return `${formatTanggalTable(iso)} ${hh}:${mm}`;
     } catch {
       return iso;
     }
@@ -465,8 +460,19 @@ export const SantriDetailPage: React.FC = () => {
                     <span className="text-slate-400 block font-medium">No. HP Santri</span>
                     <span className="text-[#0F172A] font-medium flex items-center gap-1.5 mt-0.5">
                       <Phone className="w-3.5 h-3.5 text-slate-400" />
-                      {santri.no_hp_santri}
+                      {santri.no_hp_santri || '-'}
                     </span>
+                  </div>
+                  <div>
+                    <span className="text-slate-400 block font-medium">Tanggal Lahir</span>
+                    <span className="text-[#0F172A] font-medium flex items-center gap-1.5 mt-0.5">
+                      <Calendar className="w-3.5 h-3.5 text-slate-400" />
+                      {santri.tanggal_lahir ? formatDate(santri.tanggal_lahir) : '-'}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-slate-400 block font-medium">Alamat</span>
+                    <span className="text-[#0F172A] font-medium">{santri.alamat || '-'}</span>
                   </div>
                 </div>
               </div>

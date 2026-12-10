@@ -112,8 +112,10 @@ async function main() {
      ON DUPLICATE KEY UPDATE nilai = VALUES(nilai)`,
     [JSON.stringify({ syahriyah_mukim: 300000, syahriyah_nduduk: 200000, event_kilatan: 0, syahriyah_kilatan: 0, periode_mulai: `${tahun}-01` })]
   );
-  await sql.execute("DELETE FROM iuran_tambahan WHERE id = 'it-smoke'");
-  await sql.execute("INSERT INTO iuran_tambahan (id, nama, tipe, nominal) VALUES ('it-smoke', 'Uji Tambahan', 'Syahriyah', 25000)");
+  await sql.execute("DELETE FROM master_iuran WHERE id IN ('mi-smoke', 'mi-smoke-off')");
+  await sql.execute(
+    "INSERT INTO master_iuran (id, nama, nominal_default, jenis_periode, status, created_at, updated_at) VALUES ('mi-smoke', 'Uji Tambahan', 25000, 'sekali', 'Aktif', NOW(), NOW()), ('mi-smoke-off', 'Uji Nonaktif', 15000, 'sekali', 'Nonaktif', NOW(), NOW())"
+  );
   await sql.execute("INSERT IGNORE INTO kategori_kas (jenis, nama) VALUES ('pemasukan', 'Donasi Uji'), ('pengeluaran', 'Operasional Uji')");
   await seedSantri('smoke-s1', 'SMOKE001');
   await seedSantri('smoke-s2', 'SMOKE002');
@@ -311,23 +313,23 @@ async function main() {
   assert.ok(Number(sesudah[0].n) >= Number(sebelum[0].n) + 510, 'activity_log tidak boleh dipangkas');
   console.log('✓ audit log tidak dipangkas (K3)');
 
-  // 10. T1: iuran tambahan diverifikasi ke master
+  // 10. T1: iuran tambahan diverifikasi ke master_iuran
   await seedSantri('smoke-s6', 'SMOKE006');
-  const tambahanSalah = await api('/api/pembayaran/syahriyah', {
+  const tambahanNonaktif = await api('/api/pembayaran/syahriyah', {
     method: 'POST', token: admin.token, csrf: admin.csrf,
     body: { santri_id: 'smoke-s6', items: [{ tahun, bulan: 1, nominal: 100000, jenis: 'Penuh' }], tanggal_bayar: tanggal, metode: 'Tunai',
-      iuran_tambahan: [{ id: 'it-smoke', nama: 'Uji Tambahan', nominal: 1000 }] },
+      iuran_tambahan: [{ id: 'mi-smoke-off', nama: 'Uji Nonaktif', nominal: 15000 }] },
   });
-  assert.equal(tambahanSalah.status, 409, 'nominal iuran tambahan yang tidak cocok harus ditolak');
+  assert.equal(tambahanNonaktif.status, 400, 'master iuran nonaktif harus ditolak');
   const tambahanAsli = await api('/api/pembayaran/syahriyah', {
     method: 'POST', token: admin.token, csrf: admin.csrf,
     body: { santri_id: 'smoke-s6', items: [{ tahun, bulan: 1, nominal: 100000, jenis: 'Penuh' }], tanggal_bayar: tanggal, metode: 'Tunai',
-      iuran_tambahan: [{ id: 'it-smoke', nama: 'Uji Tambahan', nominal: 25000 }] },
+      iuran_tambahan: [{ id: 'mi-smoke', nama: 'Uji Tambahan', nominal: 25000 }] },
   });
   assert.equal(tambahanAsli.status, 201, `iuran tambahan benar harus lolos: ${JSON.stringify(tambahanAsli.payload)}`);
   const [kasTambahan] = await sql.query('SELECT nominal FROM buku_kas WHERE sumber_ref_id = ?', [tambahanAsli.payload.data.id]);
-  assert.equal(Number(kasTambahan[0].nominal), 125000, 'kas = item + iuran tambahan dari master');
-  console.log('✓ T1: iuran tambahan dicek ke master (nominal salah 409, benar masuk kas)');
+  assert.equal(Number(kasTambahan[0].nominal), 125000, 'kas = item + iuran tambahan dari master_iuran');
+  console.log('✓ T1: iuran tambahan dicek ke master_iuran (nonaktif 400, aktif masuk kas)');
 
   // 11. T2: validasi kas manual dan proteksi entri pembalik
   const kasNegatif = await api('/api/master/kas', {

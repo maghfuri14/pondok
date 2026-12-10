@@ -50,6 +50,7 @@ function validateSantri(data: {
   kategori?: string;
   tanggal_masuk?: string;
   tanggal_keluar?: string;
+  tanggal_lahir?: string;
   periode_nonaktif?: { mulai: string; sampai?: string }[];
   status?: string;
 }) {
@@ -60,6 +61,10 @@ function validateSantri(data: {
   }
   if (data.tanggal_masuk !== undefined && !isValidCalendarDate(data.tanggal_masuk)) {
     throw new Error('Tanggal masuk tidak valid');
+  }
+  if (data.tanggal_lahir !== undefined && data.tanggal_lahir &&
+      !isValidCalendarDate(data.tanggal_lahir)) {
+    throw new Error('Tanggal lahir tidak valid');
   }
   if (data.tanggal_keluar !== undefined && data.tanggal_keluar &&
       !isValidCalendarDate(data.tanggal_keluar)) {
@@ -142,6 +147,8 @@ export const santriService = {
       throw new Error('Tanggal keluar tidak boleh sebelum tanggal masuk');
     }
     const updated: Santri = { ...list[index], ...data, updated_at: new Date().toISOString() };
+    if (!updated.alamat) updated.alamat = undefined;
+    if (!updated.tanggal_lahir) updated.tanggal_lahir = undefined;
     list[index] = updated;
     saveSantriList(list);
     activityLogService.catat({
@@ -245,6 +252,7 @@ export const santriService = {
       }
 
       const tanggalMasuk = normalizeTanggal(row.tanggal_masuk);
+      const tanggalLahir = normalizeTanggal(row.tanggal_lahir);
       const record: Santri = {
         id: generateId('s'),
         nis,
@@ -252,6 +260,8 @@ export const santriService = {
         nama_wali: (row.nama_wali || '').trim(),
         no_hp_santri: (row.no_hp_santri || '').trim(),
         no_hp_wali: (row.no_hp_wali || '').trim(),
+        alamat: row.alamat?.trim() || undefined,
+        tanggal_lahir: isValidCalendarDate(tanggalLahir) ? tanggalLahir : undefined,
         kategori: normalizeKategori(row.kategori),
         status: normalizeStatus(row.status),
         tanggal_masuk: isValidCalendarDate(tanggalMasuk) ? tanggalMasuk : todayLocal(),

@@ -99,6 +99,8 @@ CREATE TABLE IF NOT EXISTS santri (
   nama_wali      VARCHAR(150) NOT NULL DEFAULT '',
   no_hp_santri   VARCHAR(30)  NOT NULL DEFAULT '',
   no_hp_wali     VARCHAR(30)  NOT NULL DEFAULT '',
+  alamat         TEXT NULL,
+  tanggal_lahir  DATE NULL,
   kategori       ENUM('Mukim','Nduduk','Kilatan') NOT NULL,
   status         ENUM('Aktif','Tidak Aktif') NOT NULL DEFAULT 'Aktif',
   tanggal_masuk  DATE NOT NULL,
@@ -114,6 +116,9 @@ CREATE TABLE IF NOT EXISTS santri (
   INDEX idx_santri_nama (nama),
   INDEX idx_santri_status (status)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+ALTER TABLE santri ADD COLUMN IF NOT EXISTS alamat TEXT NULL;
+ALTER TABLE santri ADD COLUMN IF NOT EXISTS tanggal_lahir DATE NULL;
 
 -- 3. santri_periode_nonaktif
 CREATE TABLE IF NOT EXISTS santri_periode_nonaktif (
@@ -421,6 +426,8 @@ ALTER TABLE iuran_pembayaran ADD COLUMN IF NOT EXISTS status ENUM('Aktif','Dibat
 ALTER TABLE iuran_pembayaran ADD COLUMN IF NOT EXISTS dibatalkan_at DATETIME NULL;
 ALTER TABLE iuran_pembayaran ADD COLUMN IF NOT EXISTS dibatalkan_oleh VARCHAR(36) NULL;
 ALTER TABLE iuran_pembayaran ADD COLUMN IF NOT EXISTS alasan_batal TEXT NULL;
+ALTER TABLE iuran_pembayaran ADD COLUMN IF NOT EXISTS sumber_modul ENUM('syahriyah','kilatan') NULL;
+ALTER TABLE iuran_pembayaran ADD COLUMN IF NOT EXISTS sumber_ref_id VARCHAR(36) NULL;
 ALTER TABLE buku_kas ADD COLUMN IF NOT EXISTS pembalik_dari_id VARCHAR(36) NULL UNIQUE;
 ALTER TABLE buku_kas ADD COLUMN IF NOT EXISTS bukti MEDIUMTEXT NULL;
 ```

@@ -1,4 +1,3 @@
-import { storage } from '../../lib/storage';
 import { todayLocal, currentYmLocal, nextYm } from '../../lib/core';
 import React, { useState, useEffect, useRef } from 'react';
 import {
@@ -13,7 +12,6 @@ import {
   Shield,
   UserCheck,
   UserX,
-  Layers,
   FileText,
   Database,
   Download,
@@ -71,7 +69,6 @@ import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
 import { authStore, AuthUser } from '../../store/authStore';
 import { formatRupiah } from '../../lib/formatter';
 import { buildBackup, restoreBackup } from '../../lib/backupService';
-import { iuranPembayaranService } from '../../lib/iuranPembayaranService';
 import { waiverService, hitungPotongan } from '../../lib/waiverService';
 import { isApiMode } from '../../lib/apiClient';
 import { unduhBackupApi, pulihkanBackupApi } from '../../lib/apiBackup';
@@ -87,27 +84,12 @@ type ActiveTab =
   | 'profil'
   | 'tarif'
   | 'users'
-  | 'iuran'
   | 'master_iuran'
   | 'kategori_kas'
   | 'kopdesain'
   | 'kwitansi'
   | 'backup'
   ;
-
-interface IuranTambahanItem {
-  id: string;
-  nama: string;
-  tipe: 'Syahriyah' | 'Kilatan' | 'Keduanya';
-  nominal: number;
-}
-
-const STORAGE_KEY_IURAN = 'al_hidayah_iuran_tambahan';
-
-const DEFAULT_IURAN: IuranTambahanItem[] = [
-  { id: 'iur-1', nama: 'Seragam', tipe: 'Keduanya', nominal: 50000 },
-  { id: 'iur-2', nama: 'Kitab', tipe: 'Syahriyah', nominal: 35000 },
-];
 
 export const PengaturanPage: React.FC = () => {
   const [currentUser, setCurrentUser] = useState<AuthUser | null>(null);
@@ -200,27 +182,6 @@ export const PengaturanPage: React.FC = () => {
   // Users Table State
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingUser, setEditingUser] = useState<UserAccount | null>(null);
-
-  // TAB 4: Iuran Tambahan State
-  const [iuranList, setIuranList] = useState<IuranTambahanItem[]>(() => {
-    try {
-      const raw = storage.getItem(STORAGE_KEY_IURAN);
-      if (!raw) {
-        storage.setItem(STORAGE_KEY_IURAN, JSON.stringify(DEFAULT_IURAN));
-        return DEFAULT_IURAN;
-      }
-      return JSON.parse(raw);
-    } catch {
-      return DEFAULT_IURAN;
-    }
-  });
-  const [isIuranModalOpen, setIsIuranModalOpen] = useState(false);
-  const [editingIuran, setEditingIuran] = useState<IuranTambahanItem | null>(null);
-  const [iuranForm, setIuranForm] = useState<{
-    nama: string;
-    tipe: 'Syahriyah' | 'Kilatan' | 'Keduanya';
-    nominal: number;
-  }>({ nama: '', tipe: 'Keduanya', nominal: 0 });
 
   // TAB: Master Iuran (Haul, program iuran, dll.)
   const [masterIuranList, setMasterIuranList] = useState<MasterIuran[]>([]);
@@ -601,50 +562,6 @@ export const PengaturanPage: React.FC = () => {
     });
   };
 
-  // Iuran Tambahan Handlers
-  const handleSaveIuran = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!iuranForm.nama.trim()) {
-      showToast('Nama iuran wajib diisi', 'error');
-      return;
-    }
-
-    let updated: IuranTambahanItem[];
-    if (editingIuran) {
-      updated = iuranList.map((item) =>
-        item.id === editingIuran.id ? { ...item, ...iuranForm } : item
-      );
-      showToast('Iuran tambahan berhasil diperbarui');
-    } else {
-      const newItem: IuranTambahanItem = {
-        id: 'iur-' + Date.now(),
-        ...iuranForm,
-      };
-      updated = [...iuranList, newItem];
-      showToast('Iuran tambahan berhasil ditambahkan');
-    }
-
-    setIuranList(updated);
-    void iuranPembayaranService.saveIuranTambahan(updated);
-    setIsIuranModalOpen(false);
-  };
-
-  const handleDeleteIuran = (id: string) => {
-    setConfirmState({
-      title: 'Hapus Iuran Tambahan',
-      message: 'Yakin ingin menghapus iuran tambahan ini?',
-      confirmLabel: 'Hapus',
-      variant: 'danger',
-      onConfirm: () => {
-        const updated = iuranList.filter((i) => i.id !== id);
-        setIuranList(updated);
-        void iuranPembayaranService.saveIuranTambahan(updated);
-        showToast('Iuran tambahan berhasil dihapus');
-        setConfirmState(null);
-      },
-    });
-  };
-
   // ── Master Iuran handlers ──────────────────────────────────────────────
   const openCreateMasterIuran = () => {
     setEditingMasterIuran(null);
@@ -1020,7 +937,6 @@ export const PengaturanPage: React.FC = () => {
             { key: 'profil', label: 'Profil Pondok', icon: Building2 },
             { key: 'tarif', label: 'Tarif Default', icon: DollarSign },
             { key: 'users', label: 'Manajemen Pengguna', icon: Users },
-            { key: 'iuran', label: 'Iuran Tambahan', icon: Layers },
             { key: 'master_iuran', label: 'Master Iuran', icon: FolderOpen },
             { key: 'kategori_kas', label: 'Kategori Kas', icon: DollarSign },
             { key: 'kopdesain', label: 'Desain Kop Surat', icon: Palette },
@@ -1983,99 +1899,6 @@ export const PengaturanPage: React.FC = () => {
         </div>
       )}
 
-      {/* TAB 4: IURAN TAMBAHAN */}
-      {activeTab === 'iuran' && (
-        <div className="space-y-4">
-          <div className="flex items-center justify-between gap-4">
-            <div>
-              <h2 className="text-base font-bold text-[#0F172A]">Pengaturan Iuran Tambahan</h2>
-              <p className="text-xs text-slate-500">
-                Kelola daftar iuran tambahan seperti seragam, kitab, dll.
-              </p>
-            </div>
-            <button
-              onClick={() => {
-                setEditingIuran(null);
-                setIuranForm({ nama: '', tipe: 'Keduanya', nominal: 0 });
-                setIsIuranModalOpen(true);
-              }}
-              className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold rounded-xl transition-colors shadow-xs flex items-center gap-1.5 cursor-pointer"
-            >
-              <Plus className="w-4 h-4" />
-              <span>Tambah Iuran</span>
-            </button>
-          </div>
-
-          <div className="bg-white border border-[#E2E8F0] rounded-2xl overflow-hidden shadow-xs">
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs border-collapse">
-                <thead>
-                  <tr className="bg-slate-50 text-slate-700 border-b border-slate-200 font-bold uppercase tracking-wider">
-                    <th className="px-4 py-3">Nama Iuran</th>
-                    <th className="px-4 py-3">Tipe Pembayaran</th>
-                    <th className="px-4 py-3 text-right">Nominal Default</th>
-                    <th className="px-4 py-3 text-right">Aksi</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {iuranList.length === 0 ? (
-                    <tr>
-                      <td colSpan={4} className="text-center py-8 text-slate-400">
-                        Belum ada data iuran tambahan.
-                      </td>
-                    </tr>
-                  ) : (
-                    iuranList.map((item) => (
-                      <tr key={item.id} className="hover:bg-slate-50/80 transition-colors">
-                        <td className="px-4 py-3 font-semibold text-[#0F172A]">
-                          {item.nama}
-                        </td>
-                        <td className="px-4 py-3">
-                          <span className="px-2 py-0.5 rounded font-semibold text-[11px] bg-slate-100 text-slate-700 border border-slate-200">
-                            {item.tipe}
-                          </span>
-                        </td>
-                        <td className="px-4 py-3 text-right font-mono font-semibold text-emerald-700">
-                          Rp {item.nominal.toLocaleString('id-ID')}
-                        </td>
-                        <td className="px-4 py-3 text-right">
-                          <div className="inline-flex items-center gap-1">
-                            <button
-                              onClick={() => {
-                                setEditingIuran(item);
-                                setIuranForm({
-                                  nama: item.nama,
-                                  tipe: item.tipe,
-                                  nominal: item.nominal,
-                                });
-                                setIsIuranModalOpen(true);
-                              }}
-                              className="px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-medium transition-colors shadow-2xs flex items-center gap-1 cursor-pointer"
-                            >
-                              <Edit className="w-3.5 h-3.5 text-slate-500" />
-                              <span>Edit</span>
-                            </button>
-                            <button
-                              onClick={() => handleDeleteIuran(item.id)}
-                              className="px-2.5 py-1 rounded-lg border border-red-200 bg-white hover:bg-red-50 text-red-600 text-xs font-medium transition-colors shadow-2xs flex items-center gap-1 cursor-pointer"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                              <span>Hapus</span>
-                            </button>
-                          </div>
-                        </td>
-                      </tr>
-                    ))
-                  )}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* TAB 5: KATEGORI KAS */}
-      
       {/* TAB: MASTER IURAN */}
       {activeTab === 'master_iuran' && (
         <div className="space-y-4">
@@ -2083,8 +1906,8 @@ export const PengaturanPage: React.FC = () => {
             <div>
               <h2 className="text-base font-bold text-[#0F172A]">Master Iuran</h2>
               <p className="text-xs text-slate-500 max-w-xl">
-                Kelola program iuran (contoh: Haul Akbar). Nama, nominal default, dan jenis periode
-                ditentukan Superadmin. Pembayaran dicatat terpisah saat ada yang bayar.
+                Kelola program iuran (contoh: Haul Akbar, Seragam, Kitab). Data ini digunakan di
+                menu Iuran serta sebagai pilihan iuran tambahan pada pembayaran Syahriyah dan Kilatan.
               </p>
             </div>
             <button
@@ -2626,94 +2449,6 @@ export const PengaturanPage: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setIsMasterIuranModalOpen(false)}
-                  className="px-4 py-2 border border-slate-300 text-slate-700 rounded-xl font-semibold hover:bg-slate-100 cursor-pointer"
-                >
-                  Batal
-                </button>
-                <button
-                  type="submit"
-                  className="px-5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl font-semibold shadow-xs cursor-pointer"
-                >
-                  Simpan
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-{/* Modal Add / Edit Iuran Tambahan */}
-      {isIuranModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-          <div
-            className="fixed inset-0 bg-black/50 backdrop-blur-xs"
-            onClick={() => setIsIuranModalOpen(false)}
-          />
-          <div className="relative w-full max-w-md bg-white rounded-2xl shadow-2xl p-6 z-10 space-y-4">
-            <h3 className="text-base font-bold text-slate-900">
-              {editingIuran ? 'Edit Iuran Tambahan' : 'Tambah Iuran Tambahan'}
-            </h3>
-
-            <form onSubmit={handleSaveIuran} className="space-y-4 text-xs">
-              <div>
-                <label className="block font-semibold text-slate-700 mb-1">
-                  Nama Iuran <span className="text-red-500">*</span>
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={iuranForm.nama}
-                  onChange={(e) =>
-                    setIuranForm({ ...iuranForm, nama: e.target.value })
-                  }
-                  placeholder="Contoh: Seragam, Buku Kitab, Pembangunan"
-                  className="w-full px-3 py-2 border border-slate-300 rounded-xl outline-none focus:border-emerald-600 text-slate-800"
-                />
-              </div>
-
-              <div>
-                <label className="block font-semibold text-slate-700 mb-1">
-                  Tipe Pembayaran <span className="text-red-500">*</span>
-                </label>
-                <select
-                  value={iuranForm.tipe}
-                  onChange={(e) =>
-                    setIuranForm({
-                      ...iuranForm,
-                      tipe: e.target.value as any,
-                    })
-                  }
-                  className="w-full px-3 py-2 border border-slate-300 rounded-xl outline-none focus:border-emerald-600 text-slate-800 bg-white"
-                >
-                  <option value="Syahriyah">Syahriyah</option>
-                  <option value="Kilatan">Kilatan</option>
-                  <option value="Keduanya">Keduanya</option>
-                </select>
-              </div>
-
-              <div>
-                <label className="block font-semibold text-slate-700 mb-1">
-                  Nominal Default (Rp) <span className="text-red-500">*</span>
-                </label>
-                <input
-                  type="number"
-                  min={0}
-                  required
-                  value={iuranForm.nominal}
-                  onChange={(e) =>
-                    setIuranForm({
-                      ...iuranForm,
-                      nominal: Number(e.target.value) || 0,
-                    })
-                  }
-                  className="w-full px-3.5 py-2 border border-slate-300 rounded-xl outline-none focus:border-emerald-600 text-slate-800 font-mono"
-                />
-              </div>
-
-              <div className="flex justify-end gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setIsIuranModalOpen(false)}
                   className="px-4 py-2 border border-slate-300 text-slate-700 rounded-xl font-semibold hover:bg-slate-100 cursor-pointer"
                 >
                   Batal

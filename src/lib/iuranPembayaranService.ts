@@ -7,7 +7,8 @@ import { kasService, KAS_STORAGE_KEY } from './kasService';
 import { activityLogService } from './activityLogService';
 import { generateId, isNominalValid, readJsonStrict, snapshotKeys, DataRusakError, isValidCalendarDate, isValidYearMonth } from './core';
 
-const STORAGE_KEY = 'al_hidayah_iuran_pembayaran';
+export const IURAN_PEMBAYARAN_KEY = 'al_hidayah_iuran_pembayaran';
+const STORAGE_KEY = IURAN_PEMBAYARAN_KEY;
 export const IURAN_TAMBAHAN_KEY = 'al_hidayah_iuran_tambahan';
 
 export interface IuranTambahanItem {
@@ -84,6 +85,7 @@ export const iuranPembayaranService = {
     // sama. Cicilan tetap diperbolehkan selama totalnya tidak melebihi nominal.
     const sudahDibayar = readAll()
       .filter((r) => {
+        if (r.status === 'Dibatalkan') return false;
         if (r.iuran_id !== master.id) return false;
         const pembayarSama =
           input.tipe_pembayar === 'santri'
@@ -200,6 +202,11 @@ export const iuranPembayaranService = {
     const transaksi = readAll();
     const record = transaksi.find((r) => r.id === recordId);
     if (!record) throw new Error('Pembayaran iuran tidak ditemukan atau sudah dibatalkan');
+    if (record.sumber) {
+      throw new Error(
+        `Pembayaran ini berasal dari ${record.sumber.modul}; batalkan dari transaksi ${record.sumber.modul} induknya`
+      );
+    }
 
     const restore = snapshotKeys([STORAGE_KEY, KAS_STORAGE_KEY]);
     try {
@@ -218,8 +225,15 @@ export const iuranPembayaranService = {
   },
 
   /**
-   * Ambil daftar iuran tambahan dari storage, difilter sesuai tipe.
-   * Digunakan form pembayaran Syahriyah & Kilatan sebagai opsi preset iuran lain.
+   * Ambil daftar master iuran aktif (sumber tunggal dari menu Iuran) sebagai
+   * opsi iuran tambahan pada form pembayaran Syahriyah & Kilatan.
+   */
+  async getOpsiIuranMaster(): Promise<MasterIuran[]> {
+    return masterIuranService.getAktif();
+  },
+
+  /**
+   * @deprecated Gunakan `getOpsiIuranMaster()`. Dipertahankan untuk kompatibilitas tes lama.
    */
   async getIuranTambahan(tipe?: 'Syahriyah' | 'Kilatan' | 'Keduanya'): Promise<IuranTambahanItem[]> {
     const stored = readJsonStrict<unknown>(IURAN_TAMBAHAN_KEY, null);
@@ -241,4 +255,100 @@ export const iuranPembayaranService = {
 
 export async function getMasterIuranAktif(): Promise<MasterIuran[]> {
   return masterIuranService.getAktif();
+}
+
+/**
+ * Sinkronkan item iuran tambahan dari transaksi Syahriyah/Kilatan ke daftar
+ * pembayaran iuran (mode lokal). Tidak membuat entri kas baru karena kas
+ * sudah tercatat pada transaksi induknya.
+ */
+export async function catatIuranDariTransaksi(params: {
+  modul: 'syahriyah' | 'kilatan';
+  ref_id: string;
+  nomor_kuitansi?: string;
+  santri_id: string;
+  santri_nama: string;
+  tanggal_bayar: string;
+  metode?: string;
+  keterangan?: string;
+  kas_id?: string;
+  created_at: string;
+  items: Array<{ id: string; nama: string; nominal: number }>;
+}): Promise<void> {
+  if (!params.items.length) return;
+  const masters = await masterIuranService.getAll();
+  const list = readAll();
+  const labelModul = params.modul === 'syahriyah' ? 'Syahriyah' : 'Kilatan';
+  const ketPrefix = params.nomor_kuitansi
+    ? `Via ${labelModul} (${params.nomor_kuitansi})`
+    : `Via ${labelModul}`;
+  const keterangan = params.keterangan?.trim()
+    ? `${ketPrefix} — ${params.keterangan.trim()}`
+    : ketPrefix;
+
+  const newRecords: IuranPembayaran[] = params.items.map((item) => {
+    const master =
+      masters.find((m) => m.id === item.id) ||
+      masters.find((m) => m.nama.trim().toLowerCase() === item.nama.trim().toLowerCase());
+    const jenisPeriode = master?.jenis_periode;
+    const periodeBulan =
+      jenisPeriode === 'bulanan' ? params.tanggal_bayar.slice(0, 7) : undefined;
+    const periodeTahun =
+      jenisPeriode === 'bulanan' || jenisPeriode === 'tahunan'
+        ? parseInt(params.tanggal_bayar.slice(0, 4), 10)
+        : undefined;
+
+    return {
+      id: generateId('ip'),
+      iuran_id: master?.id || item.id,
+      iuran_nama: master?.nama || item.nama,
+      tipe_pembayar: 'santri',
+      santri_id: params.santri_id,
+      nama_pembayar: params.santri_nama,
+      periode_bulan: periodeBulan,
+      periode_tahun: Number.isFinite(periodeTahun) ? periodeTahun : undefined,
+      nominal: item.nominal,
+      tanggal_bayar: params.tanggal_bayar,
+      metode: params.metode,
+      keterangan,
+      kas_id: params.kas_id,
+      sumber: {
+        modul: params.modul,
+        ref_id: params.ref_id,
+        nomor_kuitansi: params.nomor_kuitansi,
+      },
+      created_at: params.created_at,
+    };
+  });
+
+  writeAll([...newRecords, ...list]);
+  for (const r of newRecords) {
+    activityLogService.catat({
+      modul: 'Iuran',
+      aksi: 'Pembayaran',
+      deskripsi: `Pembayaran iuran ${r.iuran_nama} — ${r.nama_pembayar} Rp${r.nominal.toLocaleString('id-ID')} (${ketPrefix})`,
+      ref_id: r.id,
+    });
+  }
+}
+
+/** Hapus entri iuran yang berasal dari transaksi Syahriyah/Kilatan saat dibatalkan (mode lokal). */
+export function hapusIuranDariTransaksi(modul: 'syahriyah' | 'kilatan', refId: string): void {
+  const list = readAll();
+  const removed = list.filter(
+    (r) => r.sumber?.modul === modul && r.sumber?.ref_id === refId
+  );
+  if (!removed.length) return;
+  const next = list.filter(
+    (r) => !(r.sumber?.modul === modul && r.sumber?.ref_id === refId)
+  );
+  writeAll(next);
+  for (const r of removed) {
+    activityLogService.catat({
+      modul: 'Iuran',
+      aksi: 'Pembatalan',
+      deskripsi: `Membatalkan pembayaran iuran ${r.iuran_nama} — ${r.nama_pembayar}`,
+      ref_id: r.id,
+    });
+  }
 }

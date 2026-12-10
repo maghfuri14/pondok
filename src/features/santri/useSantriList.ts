@@ -62,7 +62,7 @@ export function useSantriList() {
       if (filterStatus !== 'Semua' && s.status !== filterStatus) {
         return false;
       }
-      // Search query filter (matches NIS, nama, nama_wali, no_hp_santri, no_hp_wali)
+      // Search query filter (matches NIS, nama, nama_wali, no_hp_santri, no_hp_wali, alamat)
       if (debouncedSearch.trim()) {
         const q = debouncedSearch.trim().toLowerCase();
         const matchesNis = s.nis.toLowerCase().includes(q);
@@ -70,8 +70,9 @@ export function useSantriList() {
         const matchesWali = s.nama_wali.toLowerCase().includes(q);
         const matchesHpSantri = s.no_hp_santri.includes(q);
         const matchesHpWali = s.no_hp_wali.includes(q);
+        const matchesAlamat = (s.alamat || '').toLowerCase().includes(q);
 
-        return matchesNis || matchesNama || matchesWali || matchesHpSantri || matchesHpWali;
+        return matchesNis || matchesNama || matchesWali || matchesHpSantri || matchesHpWali || matchesAlamat;
       }
 
       return true;

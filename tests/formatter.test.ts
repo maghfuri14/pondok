@@ -20,17 +20,17 @@ test('formatSaldo mempertahankan nilai negatif', () => {
   assert.ok(hasil.includes('-'));
 });
 
-test('formatTanggalTable memakai format dd-mmm-yyyy', () => {
-  assert.equal(formatTanggalTable('2026-11-24'), '24-Nov-2026');
-  assert.equal(formatTanggalTable('2026-05-07'), '07-Mei-2026');
+test('formatTanggalTable memakai format dd mmmm yyyy', () => {
+  assert.equal(formatTanggalTable('2026-11-24'), '24 November 2026');
+  assert.equal(formatTanggalTable('2026-05-07'), '07 Mei 2026');
   assert.equal(formatTanggalTable(''), '-');
   assert.equal(formatTanggalTable(undefined), '-');
   assert.equal(formatTanggalTable('bukan-tanggal'), 'bukan-tanggal');
 });
 
-test('formatTanggalStruk memakai format dd-MMMM-yyyy', () => {
-  assert.equal(formatTanggalStruk('2026-12-01'), '01-Desember-2026');
-  assert.equal(formatTanggalStruk('2026-05-07'), '07-Mei-2026');
+test('formatTanggalStruk memakai format dd/mm/yyyy', () => {
+  assert.equal(formatTanggalStruk('2026-12-01'), '01/12/2026');
+  assert.equal(formatTanggalStruk('2026-05-07'), '07/05/2026');
   assert.equal(formatTanggalStruk(''), '-');
   assert.equal(formatTanggalStruk(undefined), '-');
   assert.equal(formatTanggalStruk('bukan-tanggal'), 'bukan-tanggal');

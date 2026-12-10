@@ -247,6 +247,8 @@ export const LaporanPage: React.FC = () => {
       'Nama Wali': s.nama_wali,
       'No HP Santri': s.no_hp_santri,
       'No HP Wali': s.no_hp_wali,
+      'Tanggal Lahir': s.tanggal_lahir || '-',
+      Alamat: s.alamat || '-',
       'Tanggal Masuk': s.tanggal_masuk || '-',
     }));
 
@@ -258,6 +260,8 @@ export const LaporanPage: React.FC = () => {
       'Nama Wali': '',
       'No HP Santri': '',
       'No HP Wali': '',
+      'Tanggal Lahir': '',
+      Alamat: '',
       'Tanggal Masuk': '',
     });
     return data;
@@ -519,7 +523,7 @@ export const LaporanPage: React.FC = () => {
         { label: 'SANTRI AKTIF', value: `${aktifCount} Santri` },
         { label: 'SANTRI TIDAK AKTIF', value: `${nonaktifCount} Santri` },
       ],
-      headers: ['No', 'NIS', 'Nama Santri', 'Kategori', 'Status', 'Nama Wali', 'No HP Wali', 'Tanggal Masuk'],
+      headers: ['No', 'NIS', 'Nama Santri', 'Kategori', 'Status', 'Nama Wali', 'No HP', 'Tgl Lahir', 'Alamat', 'Tgl Masuk'],
       rows: daftar.map((s, idx) => [
         idx + 1,
         s.nis,
@@ -528,7 +532,9 @@ export const LaporanPage: React.FC = () => {
         s.status,
         s.nama_wali || '-',
         s.no_hp_wali || s.no_hp_santri || '-',
-        s.tanggal_masuk || '-',
+        formatTanggalTable(s.tanggal_lahir),
+        s.alamat || '-',
+        formatTanggalTable(s.tanggal_masuk),
       ]),
       footers: [
         [
@@ -540,17 +546,21 @@ export const LaporanPage: React.FC = () => {
           '',
           '',
           '',
+          '',
+          '',
         ],
       ],
       columnStyles: {
-        0: { cellWidth: 10, halign: 'center' },
-        1: { cellWidth: 24, halign: 'center' },
-        2: { cellWidth: 50 },
-        3: { cellWidth: 24, halign: 'center' },
-        4: { cellWidth: 24, halign: 'center' },
-        5: { cellWidth: 45 },
-        6: { cellWidth: 35, halign: 'center' },
-        7: { cellWidth: 30, halign: 'center' },
+        0: { cellWidth: 8, halign: 'center' },
+        1: { cellWidth: 20, halign: 'center' },
+        2: { cellWidth: 35 },
+        3: { cellWidth: 20, halign: 'center' },
+        4: { cellWidth: 20, halign: 'center' },
+        5: { cellWidth: 32 },
+        6: { cellWidth: 28, halign: 'center' },
+        7: { cellWidth: 22, halign: 'center' },
+        8: { cellWidth: 45 },
+        9: { cellWidth: 22, halign: 'center' },
       },
     };
   };
@@ -1255,7 +1265,9 @@ export const LaporanPage: React.FC = () => {
                   <th className="px-4 py-3 text-xs font-semibold text-slate-500 uppercase">Kategori</th>
                   <th className="px-4 py-3 text-xs font-semibold text-slate-500 uppercase">Status</th>
                   <th className="px-4 py-3 text-xs font-semibold text-slate-500 uppercase">Nama Wali</th>
-                  <th className="px-4 py-3 text-xs font-semibold text-slate-500 uppercase">No HP Wali</th>
+                  <th className="px-4 py-3 text-xs font-semibold text-slate-500 uppercase">No HP</th>
+                  <th className="px-4 py-3 text-xs font-semibold text-slate-500 uppercase">Tgl Lahir</th>
+                  <th className="px-4 py-3 text-xs font-semibold text-slate-500 uppercase">Alamat</th>
                   <th className="px-4 py-3 text-xs font-semibold text-slate-500 uppercase">Tgl Masuk</th>
                 </tr>
               </thead>
@@ -1294,6 +1306,8 @@ export const LaporanPage: React.FC = () => {
                     <td className="px-4 py-3 text-slate-700 capitalize">{statusBadge(s.status)}</td>
                     <td className="px-4 py-3 text-slate-700">{s.nama_wali || '-'}</td>
                     <td className="px-4 py-3 text-slate-700 font-mono">{s.no_hp_wali || s.no_hp_santri || '-'}</td>
+                    <td className="px-4 py-3 text-slate-700 whitespace-nowrap">{formatTanggalTable(s.tanggal_lahir)}</td>
+                    <td className="px-4 py-3 text-slate-700">{s.alamat || '-'}</td>
                     <td className="px-4 py-3 text-slate-700 whitespace-nowrap">{formatTanggalTable(s.tanggal_masuk)}</td>
                   </tr>
                 ))}
@@ -1307,6 +1321,8 @@ export const LaporanPage: React.FC = () => {
                   <td className="px-4 py-3 text-right font-mono text-emerald-700">
                     {santriRows.filter((s) => s.status === 'Aktif').length} Aktif
                   </td>
+                  <td className="px-4 py-3"></td>
+                  <td className="px-4 py-3"></td>
                   <td className="px-4 py-3"></td>
                   <td className="px-4 py-3"></td>
                   <td className="px-4 py-3"></td>

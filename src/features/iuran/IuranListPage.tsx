@@ -20,7 +20,7 @@ import {
 import { santriService } from '../../lib/santriService';
 import {
   formatRupiah,
-  formatTanggalStruk,
+  formatTanggalTable,
   formatThousand,
   parseThousand,
 } from '../../lib/formatter';
@@ -192,7 +192,7 @@ const IuranListPage: React.FC = () => {
 
   const openModal = async () => {
     if (isPemilik) return;
-    const aktif = await getMasterIuranAktif();
+    const aktif = await iuranPembayaranService.getOpsiIuranMaster();
     setMasterList(aktif);
     const first = aktif[0];
     setIuranId(first?.id || '');
@@ -416,9 +416,23 @@ const IuranListPage: React.FC = () => {
                 paginated.map((r) => (
                   <tr key={r.id} className="hover:bg-slate-50/70">
                     <td className="px-4 py-3 whitespace-nowrap text-slate-700">
-                      {formatTanggalStruk(r.tanggal_bayar)}
+                      {formatTanggalTable(r.tanggal_bayar)}
                     </td>
-                    <td className="px-4 py-3 font-medium text-slate-900">{r.iuran_nama}</td>
+                    <td className="px-4 py-3 font-medium text-slate-900">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <span>{r.iuran_nama}</span>
+                        {r.sumber && (
+                          <span className="px-1.5 py-0.5 rounded bg-sky-50 text-sky-700 border border-sky-200 text-[10px] font-semibold">
+                            Via {r.sumber.modul === 'syahriyah' ? 'Syahriyah' : 'Kilatan'}
+                          </span>
+                        )}
+                        {r.status === 'Dibatalkan' && (
+                          <span className="px-1.5 py-0.5 rounded bg-red-50 text-red-600 text-[10px] font-semibold">
+                            Dibatalkan
+                          </span>
+                        )}
+                      </div>
+                    </td>
                     <td className="px-4 py-3">
                       <div className="font-medium text-slate-800">{r.nama_pembayar}</div>
                       <div className="text-[11px] text-slate-400">
@@ -441,7 +455,7 @@ const IuranListPage: React.FC = () => {
                           <Printer className="w-3 h-3" />
                           <span>Struk</span>
                         </button>
-                        {isSuperAdmin && (r as { status?: string }).status !== 'Dibatalkan' && (
+                        {isSuperAdmin && r.status !== 'Dibatalkan' && !r.sumber && (
                           <button
                             type="button"
                             onClick={() => setCancelTarget(r)}
@@ -473,7 +487,19 @@ const IuranListPage: React.FC = () => {
               <div key={r.id} className="p-4 space-y-2">
                 <div className="flex items-start justify-between gap-3">
                   <div>
-                    <p className="font-semibold text-slate-900">{r.iuran_nama}</p>
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <p className="font-semibold text-slate-900">{r.iuran_nama}</p>
+                      {r.sumber && (
+                        <span className="px-1.5 py-0.5 rounded bg-sky-50 text-sky-700 border border-sky-200 text-[10px] font-semibold">
+                          Via {r.sumber.modul === 'syahriyah' ? 'Syahriyah' : 'Kilatan'}
+                        </span>
+                      )}
+                      {r.status === 'Dibatalkan' && (
+                        <span className="px-1.5 py-0.5 rounded bg-red-50 text-red-600 text-[10px] font-semibold">
+                          Dibatalkan
+                        </span>
+                      )}
+                    </div>
                     <p className="text-[11px] text-slate-500">
                       {r.nama_pembayar} • {r.tipe_pembayar === 'santri' ? 'Santri' : 'Umum'}
                     </p>
@@ -483,7 +509,7 @@ const IuranListPage: React.FC = () => {
                   </span>
                 </div>
                 <div className="text-[11px] text-slate-500">
-                  {formatTanggalStruk(r.tanggal_bayar)} • {formatPeriodeRecord(r)}
+                  {formatTanggalTable(r.tanggal_bayar)} • {formatPeriodeRecord(r)}
                 </div>
                 <div className="flex items-center justify-end gap-1 pt-1">
                   <button
@@ -493,7 +519,7 @@ const IuranListPage: React.FC = () => {
                   >
                     <Printer className="w-3.5 h-3.5" /> Struk
                   </button>
-                  {isSuperAdmin && (r as { status?: string }).status !== 'Dibatalkan' && (
+                  {isSuperAdmin && r.status !== 'Dibatalkan' && !r.sumber && (
                     <button
                       type="button"
                       onClick={() => setCancelTarget(r)}

@@ -12,6 +12,11 @@ import { hitungTagihan } from './tagihanKeringanan';
 import { Santri } from '../types/santri';
 import { santriService } from './santriService';
 import { kasService, KAS_STORAGE_KEY } from './kasService';
+import {
+  IURAN_PEMBAYARAN_KEY,
+  catatIuranDariTransaksi,
+  hapusIuranDariTransaksi,
+} from './iuranPembayaranService';
 import { activityLogService } from './activityLogService';
 import { getTarifForPeriod, pengaturanService } from './pengaturanService';
 import {
@@ -414,7 +419,7 @@ export const syahriyahService = {
     const totalPembayaran = totalItems + totalIuranLain;
 
     // ── Mulai penulisan. Jika ada yang gagal, kembalikan kondisi semula. ──
-    const restore = snapshotKeys([STORAGE_KEY, TRANSAKSI_KEY, KAS_STORAGE_KEY, KEY_NOMOR_KUITANSI]);
+    const restore = snapshotKeys([STORAGE_KEY, TRANSAKSI_KEY, KAS_STORAGE_KEY, KEY_NOMOR_KUITANSI, IURAN_PEMBAYARAN_KEY]);
     try {
       saveMatrixData(storedMatrix);
 
@@ -453,6 +458,21 @@ export const syahriyahService = {
         created_at: new Date().toISOString(),
       };
       saveTransaksiData([newRecord, ...getStoredTransaksiData()]);
+      if (transaksiData.iuran_tambahan && transaksiData.iuran_tambahan.length > 0) {
+        await catatIuranDariTransaksi({
+          modul: 'syahriyah',
+          ref_id: recordId,
+          nomor_kuitansi: newRecord.nomor_kuitansi,
+          santri_id: santri.id,
+          santri_nama: santri.nama,
+          tanggal_bayar: transaksiData.tanggal_bayar,
+          metode: transaksiData.metode,
+          keterangan: transaksiData.keterangan,
+          kas_id: kas.id,
+          created_at: newRecord.created_at,
+          items: transaksiData.iuran_tambahan,
+        });
+      }
       activityLogService.catat({
         modul: 'Syahriyah',
         aksi: 'Pembayaran',
@@ -500,10 +520,11 @@ export const syahriyahService = {
     }
 
     // Mulai penulisan dengan snapshot agar bisa dikembalikan bila gagal
-    const restore = snapshotKeys([STORAGE_KEY, TRANSAKSI_KEY, KAS_STORAGE_KEY]);
+    const restore = snapshotKeys([STORAGE_KEY, TRANSAKSI_KEY, KAS_STORAGE_KEY, IURAN_PEMBAYARAN_KEY]);
     try {
       saveMatrixData(newMatrix);
       saveTransaksiData(transaksi.filter((t) => t.id !== recordId));
+      hapusIuranDariTransaksi('syahriyah', record.id);
       await kasService.deleteKasSumber('syahriyah', record.id);
       activityLogService.catat({
         modul: 'Syahriyah',

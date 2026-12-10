@@ -154,22 +154,25 @@ Dokumen ini menjadi acuan tunggal untuk frontend, server/API, dan tes. Cadangan 
 - Grid tetap 12 bulan Jan–Des urut (kolom tidak bergeser) ditambah navigasi lintas tahun. Bulan sebelum masuk → disabled “Belum Masuk”; setelah keluar/nonaktif → disabled “Tidak Ditagih”; bulan mendatang yang valid → **aktif** dan ditandai “Bayar di Muka”.
 - Tunggakan/laporan hanya memakai `isBulanDitagihkan()`, jadi tidak pernah memasukkan bulan mendatang meskipun sudah dibayar di muka.
 
-## 18. Iuran tambahan pada pembayaran (perbaikan 2026-11)
-- ID yang dikirim ke `POST /api/pembayaran/syahriyah` dan `/kilatan` **wajib id master** (`iuran_tambahan.id`), bukan kunci baris UI (`i_<timestamp>`). Modal menyimpan keduanya: `id` untuk React key, `master_id` untuk dikirim ke API.
+## 18. Iuran tambahan pada pembayaran (diperbarui 2026-12-10)
+- Tab **Iuran Tambahan** di Pengaturan dihapus karena sudah ada **Master Iuran** (sumber data menu Iuran). Pilihan iuran tambahan pada modal pembayaran Syahriyah dan Kilatan mengacu langsung pada **Master Iuran** yang berstatus `Aktif` (`iuranPembayaranService.getOpsiIuranMaster()`).
+- ID yang dikirim ke `POST /api/pembayaran/syahriyah` dan `/kilatan` **wajib id master** (`master_iuran.id`), bukan kunci baris UI (`i_<timestamp>`). Modal menyimpan keduanya: `id` untuk React key, `master_id` untuk dikirim ke API.
 - Opsi master disegarkan dari `/api/backup` saat modal membuka agar perubahan dari tab/admin lain langsung terlihat.
-- Untuk klien lama yang masih mengirim id UI, server fallback mencocokkan `nama` (case-insensitive) ke master; nominal tetap memakai nilai master. Nama ganda/ambig ditolak.
+- Server memverifikasi iuran tambahan terhadap `master_iuran` (`status = 'Aktif'`); nominal mengikuti input positif klien (karena `nominal_default` hanya acuan dan dapat diubah di form). Untuk klien lama yang masih mengirim id UI, server fallback mencocokkan `nama` (case-insensitive) ke `master_iuran`; nama ganda/ambig ditolak.
+- Setiap item iuran tambahan yang dibayarkan bersama Syahriyah atau Kilatan otomatis dicatat juga ke `iuran_pembayaran` dengan penanda `sumber_modul` + `sumber_ref_id` (mode lokal: `sumber`) dan `kas_id = NULL` (kas tetap satu entri pada transaksi induknya). Dengan begitu transaksi langsung muncul di menu Iuran dan Laporan Iuran; saat transaksi Syahriyah/Kilatan dibatalkan, entri iuran terkait ikut dibatalkan/dihapus atomik.
 - Struk dari **riwayat transaksi** (Syahriyah, Kilatan, dan detail santri) wajib memetakan `transaksi_data.iuran_tambahan` ke `StrukData.iuranTambahan`, sama seperti struk saat pembayaran selesai. Tanpa ini total tampak rancu (mis. total Rp180.000 hanya menampilkan syahriyah Rp50.000).
 
-## 19. Perbaikan struk & keringanan (2026-12-01)
-- **Tanggal struk** memakai `dd-MMMM-yyyy` (mis. `01-Desember-2026`) di layar, PDF, dan cetak. Sumber tunggal: `formatTanggalStruk()` di `src/lib/formatter.ts`; `pdfHelper.formatDateIndo()` mendelegasikan ke fungsi yang sama.
+## 19. Perbaikan struk & keringanan (2026-12-01, diperbarui 2026-12-03)
+- **Format tanggal UI umum** memakai `dd mmmm yyyy` (mis. `01 Desember 2026`, nama bulan panjang + pemisah spasi). Sumber tunggal: `formatTanggalTable()` di `src/lib/formatter.ts`.
+- **Tanggal struk/kwitansi** memakai `dd/mm/yyyy` (mis. `01/12/2026`, pemisah garis miring) di layar, PDF, dan cetak. Sumber tunggal: `formatTanggalStruk()` di `src/lib/formatter.ts`; `pdfHelper.formatDateIndo()` mendelegasikan ke fungsi yang sama.
 - **Kas → Lihat Struk.** Entri kas yang punya `sumber` (`syahriyah`/`kilatan`/`iuran`) menampilkan aksi struk di tabel dan kartu mobile. Data diambil dari transaksi asal via `ref_id` (`src/lib/strukKas.ts`), termasuk `iuran_tambahan`; jika transaksi sudah dibatalkan/hilang, UI memberi pesan jelas.
 - **Keringanan hanya untuk bulan aktif.** Server menolak bulan sebelum masuk, setelah keluar, atau di periode nonaktif. Untuk bulan aktif yang belum punya baris `syahriyah_bulan` (mis. santri baru via API), server membuat baris lewat `pastikanBarisSyahriyah()` sebelum menerapkan potongan. Form hanya menampilkan bulan yang sah dan default rentangnya adalah bulan sah pertama–terakhir, sehingga tidak lagi muncul `Tagihan bulan X/YYYY tidak ditemukan`.
 - **Kategori kas.** `kategori_kas` di-seed dengan kategori default yang sama dengan `src/lib/constants.ts` (`MIGRASI_DB.md`, `INSERT IGNORE`). Tambah/hapus kategori di Pengaturan kini menulis ke API (`POST`/`DELETE /api/master/kategori-kas`) lalu menyinkronkan cache, bukan hanya localStorage; undo menghapus juga mengembalikan lewat API. Server menolak nama duplikat (case-insensitive).
 
-## 20. Data table Iuran (2026-12-01)
+## 20. Data table Iuran (2026-12-01, diperbarui 2026-12-03)
 - Mode API: `syncFromApi()` menggabungkan `iuran_nama` dari `master_iuran` berdasarkan `iuran_id`. Tabel DB hanya menyimpan `iuran_id`, jadi tanpa ini kolom/nama iuran kosong dan filter iuran tidak bekerja.
 - Label kolom & filter di halaman Iuran diubah dari **Program** menjadi **Iuran**; teks form terkait diselaraskan.
-- Tanggal di data table dan kartu mobile Iuran memakai `formatTanggalStruk()` (`dd-MMMM-yyyy`), sama dengan struk.
+- Tanggal di data table dan kartu mobile Iuran memakai `formatTanggalTable()` (`dd mmmm yyyy`), konsisten dengan format UI umum.
 
 ## Belum dikerjakan / di luar cakupan
 - Mode lokal (localStorage, `src/lib/*Service.ts`) masih memakai logika terpisah: pembatalan di mode lokal menghapus data dan belum mengenal alasan. Produksi (mode API) memakai server sebagai satu-satunya sumber kebenaran. Mode lokal hanya untuk demo.

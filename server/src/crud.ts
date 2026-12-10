@@ -5,6 +5,7 @@ import { logActivity, type ActivityInput } from './audit';
 import { execute, query, type Rows } from './db';
 import { asyncHandler, badRequest, notFound } from './errors';
 import { newId } from './id';
+import { normalisasiTanggal } from './validation';
 
 export interface CrudOptions {
   table: string;
@@ -24,7 +25,36 @@ function pickFields(body: Record<string, unknown>, fields: string[]): Record<str
   for (const field of fields) {
     if (Object.prototype.hasOwnProperty.call(body, field)) picked[field] = body[field];
   }
+  normalizeDateFields(picked);
   return picked;
+}
+
+/** Kolom DATE: terima `YYYY-MM-DD`, ISO mysql2, atau Date; kirim `YYYY-MM-DD`/NULL ke MariaDB. */
+function normalizeDateFields(picked: Record<string, unknown>): void {
+  const dateFields = ['tanggal_masuk', 'tanggal_keluar', 'tanggal_lahir'];
+  for (const field of dateFields) {
+    if (!Object.prototype.hasOwnProperty.call(picked, field)) continue;
+    const value = picked[field];
+    if (value === null) {
+      picked[field] = null;
+      continue;
+    }
+    if (value === '') {
+      picked[field] = field === 'tanggal_masuk' ? '' : null;
+      continue;
+    }
+    const normalized = normalizeCalendarDate(value);
+    if (normalized) picked[field] = normalized;
+  }
+}
+
+function normalizeCalendarDate(value: unknown): string | undefined {
+  if (value instanceof Date) return normalisasiTanggal(value);
+  if (typeof value !== 'string') return undefined;
+  const teks = value.trim();
+  const datetime = /^(\d{4}-\d{2}-\d{2})(?:$|[T ])/.exec(teks);
+  if (datetime) return normalisasiTanggal(datetime[1]);
+  return normalisasiTanggal(value);
 }
 
 /** CRUD generik dengan whitelist kolom agar tidak ada SQL injection lewat nama kolom. */

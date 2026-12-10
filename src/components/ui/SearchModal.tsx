@@ -65,7 +65,7 @@ export const SearchModal: React.FC<{ isOpen: boolean; onClose: () => void }> = (
 
         santri
           .filter((s) =>
-            [s.nama, s.nis, s.nama_wali, s.no_hp_wali, s.no_hp_santri]
+            [s.nama, s.nis, s.nama_wali, s.no_hp_wali, s.no_hp_santri, s.alamat, s.tanggal_lahir]
               .some((v) => v?.toString().toLowerCase().includes(q))
           )
           .slice(0, 10)

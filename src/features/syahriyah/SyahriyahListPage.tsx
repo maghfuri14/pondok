@@ -15,7 +15,7 @@ import { SyahriyahBulan, SyahriyahTransaksiRecord } from '../../types/syahriyah'
 import { Santri } from '../../types/santri';
 import { syahriyahService, isBeforeEntry, isSyahriyahSetelahKeluar } from '../../lib/syahriyahService';
 import { todayLocal } from '../../lib/core';
-import { formatRupiah } from '../../lib/formatter';
+import { formatRupiah, formatTanggalTable } from '../../lib/formatter';
 import { showToast } from '../../components/ui/Toast';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
 import { Pagination } from '../../components/ui/Pagination';
@@ -621,13 +621,7 @@ export const SyahriyahListPage: React.FC = () => {
                     {riwayatList.map((r) => (
                       <tr key={r.id} className="hover:bg-slate-50">
                         <td className="px-3 py-2.5 text-slate-700 whitespace-nowrap">
-                          {r.transaksi_data?.tanggal_bayar
-                            ? new Date(r.transaksi_data.tanggal_bayar).toLocaleDateString('id-ID', {
-                                day: 'numeric',
-                                month: 'short',
-                                year: 'numeric',
-                              })
-                            : '-'}
+                          {formatTanggalTable(r.transaksi_data?.tanggal_bayar)}
                         </td>
                         <td className="px-3 py-2.5 font-medium text-[#0F172A] whitespace-nowrap">
                           {r.nomor_kuitansi || r.id}

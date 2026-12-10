@@ -259,6 +259,17 @@ export async function installApiBridge(): Promise<void> {
       await post(`/api/pembayaran/iuran/${id}/batalkan`, { alasan });
       await syncFromApi();
     },
+    async getOpsiIuranMaster() {
+      // Master iuran bisa berubah dari tab/sesi lain; segarkan cache sebelum dipakai.
+      try {
+        await syncFromApi();
+      } catch {
+        // Pakai cache terakhir bila sinkron gagal (mis. sesi baru berakhir).
+      }
+      return localList<MasterIuranEntity>('al_hidayah_master_iuran').filter(
+        (m) => m.status === 'Aktif'
+      );
+    },
     async getIuranTambahan() {
       // Master bisa berubah dari tab/sesi lain; segarkan cache sebelum dipakai.
       try {

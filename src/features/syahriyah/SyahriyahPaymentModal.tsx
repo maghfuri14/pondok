@@ -1,12 +1,9 @@
-import { storage } from '../../lib/storage';
 import { currentYmLocal, todayLocal } from '../../lib/core';
 import React, { useState, useEffect, useMemo } from 'react';
 import {
   X,
   Search,
   CheckCircle2,
-  Plus,
-  Trash2,
   ChevronLeft,
   ChevronRight,
   Calendar,
@@ -14,6 +11,7 @@ import {
   Printer,
 } from 'lucide-react';
 import { Santri } from '../../types/santri';
+import { MasterIuran } from '../../types/pengaturan';
 import {
   SyahriyahBulan,
   SyahriyahItemInput,
@@ -28,7 +26,11 @@ import {
   isBulanDapatDibayarUntukSantri,
 } from '../../lib/syahriyahService';
 import { santriService } from '../../lib/santriService';
-import { iuranPembayaranService, type IuranTambahanItem } from '../../lib/iuranPembayaranService';
+import { iuranPembayaranService } from '../../lib/iuranPembayaranService';
+import {
+  IuranTambahanFields,
+  siapkanPayloadIuranTambahan,
+} from '../../components/ui/IuranTambahanFields';
 import { showToast } from '../../components/ui/Toast';
 import { formatRupiah, formatThousand, parseThousand } from '../../lib/formatter';
 import { hitungTagihan, labelKeringanan, type HasilTagihan } from '../../lib/tagihanKeringanan';
@@ -84,9 +86,9 @@ export const SyahriyahPaymentModal: React.FC<SyahriyahPaymentModalProps> = ({
   // Selected items keyed by `${tahun}-${bulan}`
   const [itemInputs, setItemInputs] = useState<Record<string, SyahriyahItemInput>>({});
 
-  // Additional fees state
+  // Additional fees state (mengacu pada Master Iuran aktif)
   const [iuranTambahan, setIuranTambahan] = useState<IuranTambahanInput[]>([]);
-  const [iuranTambahanOptions, setIuranTambahanOptions] = useState<IuranTambahanItem[]>([]);
+  const [iuranTambahanOptions, setIuranTambahanOptions] = useState<MasterIuran[]>([]);
 
   // Payment detail states
   const [tanggalBayar, setTanggalBayar] = useState(
@@ -112,13 +114,13 @@ export const SyahriyahPaymentModal: React.FC<SyahriyahPaymentModalProps> = ({
     }
   }, [isOpen]);
 
-  // Muat opsi iuran tambahan dari service (ganti akses storage langsung)
+  // Muat opsi master iuran aktif (sumber tunggal menu Iuran)
   useEffect(() => {
     if (isOpen) {
       iuranPembayaranService
-        .getIuranTambahan('Syahriyah')
+        .getOpsiIuranMaster()
         .then((opts) => setIuranTambahanOptions(opts))
-        .catch(() => showToast('Gagal memuat opsi iuran tambahan', 'error'));
+        .catch(() => showToast('Gagal memuat daftar master iuran', 'error'));
     }
   }, [isOpen]);
 
@@ -306,59 +308,6 @@ export const SyahriyahPaymentModal: React.FC<SyahriyahPaymentModalProps> = ({
     }));
   };
 
-  const handleAddIuranLain = () => {
-    const options = iuranTambahanOptions;
-    const first = options[0] || { id: '', nama: '', nominal: 0 };
-    setIuranTambahan((prev) => [
-      ...prev,
-      {
-        id: 'i_' + Date.now(), // kunci baris UI, bukan id master
-        master_id: first.id || undefined,
-        nama: first.nama,
-        nominal: first.nominal,
-      },
-    ]);
-  };
-
-  const handleSelectIuranPreset = (id: string, selectedNama: string) => {
-    const options = iuranTambahanOptions;
-    const found = options.find((o) => o.nama === selectedNama);
-    setIuranTambahan((prev) =>
-      prev.map((item) =>
-        item.id === id
-          ? {
-              ...item,
-              master_id: found?.id || undefined,
-              nama: selectedNama,
-              nominal: found ? found.nominal : 0,
-            }
-          : item
-      )
-    );
-  };
-
-  const handleRemoveIuranLain = (id: string) => {
-    setIuranTambahan((prev) => prev.filter((i) => i.id !== id));
-  };
-
-  const handleIuranLainChange = (
-    id: string,
-    field: 'nama' | 'nominal',
-    value: string
-  ) => {
-    setIuranTambahan((prev) =>
-      prev.map((item) => {
-        if (item.id === id) {
-          if (field === 'nominal') {
-            return { ...item, nominal: parseThousand(value) };
-          }
-          return { ...item, [field]: value };
-        }
-        return item;
-      })
-    );
-  };
-
   // List of selected items across all years
   const selectedItemsList = useMemo(() => {
     return Object.values(itemInputs).sort((a, b) => {
@@ -449,6 +398,12 @@ export const SyahriyahPaymentModal: React.FC<SyahriyahPaymentModalProps> = ({
       return;
     }
 
+    const tambahanCheck = siapkanPayloadIuranTambahan(iuranTambahan);
+    if (!tambahanCheck.ok) {
+      showToast(tambahanCheck.pesan, 'error');
+      return;
+    }
+
     setIsSubmitting(true);
     try {
       const rec = await syahriyahService.simpanPembayaranSyahriyah(
@@ -458,10 +413,7 @@ export const SyahriyahPaymentModal: React.FC<SyahriyahPaymentModalProps> = ({
           tanggal_bayar: tanggalBayar,
           metode,
           keterangan: keterangan.trim() || undefined,
-          // Kirim id master, bukan kunci baris UI ('i_<timestamp>').
-          iuran_tambahan: iuranTambahan
-            .filter((i) => i.nama.trim() && i.nominal > 0)
-            .map(({ master_id, ...i }) => ({ ...i, id: master_id || i.id })),
+          iuran_tambahan: tambahanCheck.payload,
         }
       );
 
@@ -872,54 +824,11 @@ export const SyahriyahPaymentModal: React.FC<SyahriyahPaymentModalProps> = ({
                   )}
 
                   {/* Section 4: Iuran Tambahan (Opsional) */}
-                  <div className="space-y-2">
-                    <div className="flex items-center justify-between">
-                      <label className="block text-xs font-bold text-slate-700">
-                        Iuran Tambahan / Lainnya (Opsional)
-                      </label>
-                      <button
-                        type="button"
-                        onClick={handleAddIuranLain}
-                        className="inline-flex items-center gap-1 text-xs font-semibold text-[#059669] hover:underline"
-                      >
-                        <Plus className="w-3.5 h-3.5" />
-                        <span> Tambah Iuran Lain</span>
-                      </button>
-                    </div>
-
-                    {iuranTambahan.map((item) => (
-                      <div key={item.id} className="flex items-center gap-2">
-                        <select
-                          value={item.nama}
-                          onChange={(e) => handleSelectIuranPreset(item.id, e.target.value)}
-                          className="flex-1 px-3 py-1.5 text-xs border border-slate-300 rounded-lg outline-none focus:border-[#059669] bg-white text-slate-800"
-                        >
-                          <option value="" disabled>-- Pilih Iuran Tambahan --</option>
-                          {iuranTambahanOptions.map((opt) => (
-                            <option key={opt.id || opt.nama} value={opt.nama}>
-                              {opt.nama} (Rp {opt.nominal.toLocaleString('id-ID')})
-                            </option>
-                          ))}
-                        </select>
-                        <div className="w-32 relative">
-                          <input
-                            type="text"
-                            placeholder="Nominal"
-                            value={formatThousand(item.nominal)}
-                            onChange={(e) => handleIuranLainChange(item.id, 'nominal', e.target.value)}
-                            className="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg outline-none font-semibold text-right focus:border-[#059669]"
-                          />
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => handleRemoveIuranLain(item.id)}
-                          className="p-1.5 text-slate-400 hover:text-red-600 transition-colors"
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
-                      </div>
-                    ))}
-                  </div>
+                  <IuranTambahanFields
+                    items={iuranTambahan}
+                    options={iuranTambahanOptions}
+                    onChange={setIuranTambahan}
+                  />
 
                   {/* Section 5: Detail Pembayaran */}
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">

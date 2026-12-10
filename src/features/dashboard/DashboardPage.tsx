@@ -21,7 +21,8 @@ import {
   Legend,
 } from 'recharts';
 import { dashboardService, DashboardStats } from '../../lib/dashboardService';
-import { formatRupiah, formatSaldo } from '../../lib/formatter';
+import { formatRupiah, formatSaldo, formatTanggalTable } from '../../lib/formatter';
+import { todayLocal } from '../../lib/core';
 import { MonthlyCollectionTrends } from './MonthlyCollectionTrends';
 import { EmptyState } from '../../components/ui/EmptyState';
 
@@ -52,16 +53,7 @@ export const DashboardPage: React.FC = () => {
     };
   }, []);
 
-  const formatDateIndonesian = (date: Date) => {
-    return date.toLocaleDateString('id-ID', {
-      weekday: 'long',
-      day: 'numeric',
-      month: 'long',
-      year: 'numeric',
-    });
-  };
-
-  const todayFormatted = formatDateIndonesian(new Date());
+  const todayFormatted = formatTanggalTable(todayLocal());
 
   const CustomChartTooltip = ({ active, payload, label }: any) => {
     if (active && payload && payload.length) {

@@ -20,7 +20,8 @@ import { KasFormModal } from './KasFormModal';
 import { showToast } from '../../components/ui/Toast';
 import { showUndoToast } from '../../components/ui/UndoToast';
 import { authStore, AuthUser } from '../../store/authStore';
-import { formatRupiah, formatSaldo } from '../../lib/formatter';
+import { formatRupiah, formatSaldo, formatTanggalTable } from '../../lib/formatter';
+import { todayLocal } from '../../lib/core';
 import { getKategoriKas } from '../../lib/kategoriKas';
 import { DataTableToolbar, type FilterOption } from '../../components/ui/DataTableToolbar';
 import { exportLaporanToPdf } from '../../lib/exportHelper';
@@ -95,12 +96,7 @@ export const KasListPage: React.FC = () => {
   const formatDateStr = (dateStr: string) => {
     if (!dateStr) return '-';
     try {
-      const d = new Date(dateStr);
-      return d.toLocaleDateString('id-ID', {
-        day: 'numeric',
-        month: 'short',
-        year: 'numeric',
-      });
+      return formatTanggalTable(dateStr);
     } catch {
       return dateStr;
     }
@@ -237,7 +233,7 @@ export const KasListPage: React.FC = () => {
 
     exportLaporanToPdf({
       title: 'Laporan Rekapitulasi Kas Keuangan',
-      subtitle: `Tanggal Cetak: ${new Date().toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' })}`,
+      subtitle: `Tanggal Cetak: ${formatTanggalTable(todayLocal())}`,
       filename: `Laporan-Kas-${currentYear}`,
       orientation: 'portrait',
       filterInfo: [

@@ -131,10 +131,10 @@ santri.use(
     table: 'santri',
     prefix: 's',
     fields: [
-      'nis', 'nama', 'nama_wali', 'no_hp_santri', 'no_hp_wali', 'kategori',
-      'status', 'tanggal_masuk', 'tanggal_keluar', 'foto', 'catatan',
+      'nis', 'nama', 'nama_wali', 'no_hp_santri', 'no_hp_wali', 'alamat', 'tanggal_lahir',
+      'kategori', 'status', 'tanggal_masuk', 'tanggal_keluar', 'foto', 'catatan',
     ],
-    searchFields: ['nis', 'nama', 'nama_wali', 'no_hp_wali'],
+    searchFields: ['nis', 'nama', 'nama_wali', 'no_hp_wali', 'alamat'],
     filterFields: ['kategori', 'status'],
     orderBy: '`nama` ASC',
     hasUpdatedAt: true,
@@ -162,14 +162,19 @@ masterRoutes.post('/santri/import', requireAuth, requireRole(...WRITE_ROLES), as
       const tanggalMasuk = raw.tanggal_masuk && isValidCalendarDate(raw.tanggal_masuk)
         ? raw.tanggal_masuk
         : new Date().toLocaleDateString('sv-SE');
+      const tanggalLahir = raw.tanggal_lahir && isValidCalendarDate(raw.tanggal_lahir)
+        ? raw.tanggal_lahir
+        : null;
       await conn.execute(
-        `INSERT INTO santri (id, nis, nama, nama_wali, no_hp_santri, no_hp_wali, kategori, status, tanggal_masuk, catatan, created_at, updated_at, created_by)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW(), NOW(), ?)`,
+        `INSERT INTO santri (id, nis, nama, nama_wali, no_hp_santri, no_hp_wali, alamat, tanggal_lahir, kategori, status, tanggal_masuk, catatan, created_at, updated_at, created_by)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW(), NOW(), ?)`,
         [
           newId('s'), nis, nama,
           typeof raw.nama_wali === 'string' ? raw.nama_wali : '',
           typeof raw.no_hp_santri === 'string' ? raw.no_hp_santri : '',
           typeof raw.no_hp_wali === 'string' ? raw.no_hp_wali : '',
+          typeof raw.alamat === 'string' ? raw.alamat.trim() || null : null,
+          tanggalLahir,
           requireOneOf(raw.kategori || 'Mukim', ['Mukim', 'Nduduk', 'Kilatan'] as const, 'Kategori'),
           requireOneOf(raw.status || 'Aktif', ['Aktif', 'Tidak Aktif'] as const, 'Status'),
           tanggalMasuk,

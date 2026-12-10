@@ -8,6 +8,8 @@ export interface SantriImportRowInput {
   nama_wali?: string;
   no_hp_santri?: string;
   no_hp_wali?: string;
+  alamat?: string;
+  tanggal_lahir?: string;
   kategori?: string;
   status?: string;
   tanggal_masuk?: string;
@@ -40,6 +42,8 @@ const HEADER_ALIASES: Record<keyof SantriImportRowInput, string[]> = {
   nama_wali: ['namawali', 'wali', 'namaorangtua', 'orangtua'],
   no_hp_santri: ['nohpsantri', 'hpsantri', 'nohp', 'teleponsantri', 'whatsappsantri'],
   no_hp_wali: ['nohpwali', 'hpwali', 'teleponwali', 'whatsappwali'],
+  alamat: ['alamat', 'alamatsantri', 'alamatlengkap'],
+  tanggal_lahir: ['tanggallahir', 'tgllahir', 'lahir', 'tanggallahirsantri'],
   kategori: ['kategori', 'kategorisantri'],
   status: ['status', 'statussantri'],
   tanggal_masuk: ['tanggalmasuk', 'tglmasuk', 'tanggalmasuksantri'],
@@ -163,6 +167,8 @@ export function parseSantriImportRows(rawRows: Record<string, unknown>[]): Parse
         nama_wali: text(pick(raw, 'nama_wali')) || undefined,
         no_hp_santri: text(pick(raw, 'no_hp_santri')) || undefined,
         no_hp_wali: text(pick(raw, 'no_hp_wali')) || undefined,
+        alamat: text(pick(raw, 'alamat')) || undefined,
+        tanggal_lahir: normalizeTanggal(pick(raw, 'tanggal_lahir')) || undefined,
         kategori: normalizeKategori(pick(raw, 'kategori')),
         status: normalizeStatus(pick(raw, 'status')),
         tanggal_masuk: normalizeTanggal(pick(raw, 'tanggal_masuk')) || undefined,

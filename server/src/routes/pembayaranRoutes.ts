@@ -79,44 +79,129 @@ function parseIuranTambahan(value: unknown): Array<{ id: string; nama: string; n
 }
 
 /**
- * T1: iuran tambahan diverifikasi ke master (tabel iuran_tambahan). Nilai master
- * yang dipakai; nominal kiriman klien harus sama, bila tidak ditolak agar
- * perbedaan tampil jelas. Tipe harus sesuai modul pembayaran.
+ * T1: iuran tambahan pada pembayaran Syahriyah/Kilatan diverifikasi ke
+ * master_iuran (sumber tunggal menu Iuran). Master harus berstatus Aktif;
+ * nominal mengikuti input klien (karena nominal_default hanya acuan dan bisa
+ * diubah di form bayar, termasuk ketika nominal_default = 0).
  */
+export type IuranTambahanVerified = {
+  id: string;
+  nama: string;
+  nominal: number;
+  jenis_periode?: 'sekali' | 'bulanan' | 'tahunan';
+};
+
 export async function verifikasiIuranTambahan(
   conn: PoolConnection,
   tambahan: Array<{ id: string; nama: string; nominal: number }>,
-  modul: 'Syahriyah' | 'Kilatan'
-): Promise<Array<{ id: string; nama: string; nominal: number }>> {
-  const hasil: Array<{ id: string; nama: string; nominal: number }> = [];
+  _modul?: 'Syahriyah' | 'Kilatan'
+): Promise<IuranTambahanVerified[]> {
+  const hasil: IuranTambahanVerified[] = [];
   for (const item of tambahan) {
-    let rows = await rowsFrom(conn, 'SELECT id, nama, tipe, nominal FROM iuran_tambahan WHERE id = ?', [item.id]);
+    let rows = await rowsFrom(
+      conn,
+      'SELECT id, nama, nominal_default, jenis_periode, status FROM master_iuran WHERE id = ?',
+      [item.id]
+    );
     let master = rows[0];
     if (!master) {
       // Klien lama mengirim id baris UI ('i_<timestamp>') bukan id master.
       // Fallback berdasarkan nama agar transaksi tidak gagal setelah master
-      // diperbarui dari tab/sesi lain; nominal tetap diambil dari master.
+      // diperbarui dari tab/sesi lain.
       rows = await rowsFrom(
         conn,
-        'SELECT id, nama, tipe, nominal FROM iuran_tambahan WHERE LOWER(TRIM(nama)) = LOWER(TRIM(?))',
+        'SELECT id, nama, nominal_default, jenis_periode, status FROM master_iuran WHERE LOWER(TRIM(nama)) = LOWER(TRIM(?))',
         [item.nama]
       );
       if (rows.length > 1) throw badRequest(`Iuran tambahan ${item.nama} ambigu di master`);
       master = rows[0];
     }
     if (!master) throw badRequest(`Iuran tambahan ${item.nama} tidak ditemukan di master`);
-    if (master.tipe !== 'Keduanya' && master.tipe !== modul) {
-      throw badRequest(`Iuran tambahan ${String(master.nama)} tidak berlaku untuk pembayaran ${modul.toLowerCase()}`);
+    if (master.status !== 'Aktif') {
+      throw badRequest(`Iuran tambahan ${String(master.nama)} tidak aktif`);
     }
-    if (Number(master.nominal) !== item.nominal) {
-      throw conflict(
-        `Nominal iuran tambahan ${String(master.nama)} sudah berubah (master Rp${Number(master.nominal).toLocaleString('id-ID')}); muat ulang halaman`
-      );
-    }
+    const nominal = requirePositiveInteger(item.nominal, `Nominal iuran ${String(master.nama)}`);
+    const jenisPeriode =
+      master.jenis_periode === 'bulanan' || master.jenis_periode === 'tahunan'
+        ? master.jenis_periode
+        : master.jenis_periode === 'sekali'
+          ? 'sekali'
+          : undefined;
     // Selalu kembalikan id master (kanonik), bukan id yang dikirim klien.
-    hasil.push({ id: String(master.id), nama: String(master.nama), nominal: Number(master.nominal) });
+    hasil.push({
+      id: String(master.id),
+      nama: String(master.nama),
+      nominal,
+      ...(jenisPeriode ? { jenis_periode: jenisPeriode } : {}),
+    });
   }
   return hasil;
+}
+
+/**
+ * Catat item iuran tambahan yang dibayarkan bersama Syahriyah/Kilatan ke tabel
+ * `iuran_pembayaran` agar langsung muncul di menu Iuran & Laporan Iuran.
+ * `kas_id` dibiarkan NULL karena kas dicatat pada transaksi induknya.
+ */
+async function catatIuranTambahanKeMenuIuran(
+  conn: PoolConnection,
+  params: {
+    modul: 'syahriyah' | 'kilatan';
+    refId: string;
+    nomorKuitansi: string;
+    santriId: string;
+    santriNama: string;
+    tanggalBayar: string;
+    metode: string;
+    keterangan: string;
+    userId: string | null;
+    items: IuranTambahanVerified[];
+  }
+): Promise<void> {
+  if (!params.items.length) return;
+  const labelModul = params.modul === 'syahriyah' ? 'Syahriyah' : 'Kilatan';
+  const ketPrefix = `Via ${labelModul} (${params.nomorKuitansi})`;
+  const ketFinal = params.keterangan ? `${ketPrefix} — ${params.keterangan}` : ketPrefix;
+  const tahunBayar = Number(params.tanggalBayar.slice(0, 4));
+
+  for (const item of params.items) {
+    const rowId = newId('iur');
+    const periodeBulan = item.jenis_periode === 'bulanan' ? params.tanggalBayar.slice(0, 7) : null;
+    const periodeTahun =
+      item.jenis_periode === 'bulanan' || item.jenis_periode === 'tahunan'
+        ? tahunBayar
+        : null;
+    await conn.execute(
+      `INSERT INTO iuran_pembayaran
+       (id, iuran_id, tipe_pembayar, santri_id, nama_pembayar, periode_bulan, periode_tahun, nominal, tanggal_bayar, metode, keterangan, kas_id, sumber_modul, sumber_ref_id, created_at, created_by)
+       VALUES (?, ?, 'santri', ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, NOW(), ?)`,
+      [
+        rowId,
+        item.id,
+        params.santriId,
+        params.santriNama,
+        periodeBulan,
+        periodeTahun,
+        item.nominal,
+        params.tanggalBayar,
+        params.metode,
+        ketFinal,
+        params.modul,
+        params.refId,
+        params.userId,
+      ]
+    );
+    await logActivity(
+      {
+        modul: 'Iuran',
+        aksi: 'Pembayaran',
+        deskripsi: `Pembayaran iuran ${item.nama} — ${params.santriNama} Rp${item.nominal.toLocaleString('id-ID')} (${ketPrefix})`,
+        ref_id: rowId,
+        userId: params.userId ?? undefined,
+      },
+      conn
+    );
+  }
 }
 
 function totalItems(items: Array<{ nominal: number }>): number {
@@ -181,6 +266,7 @@ pembayaranRoutes.post(
       const id = newId('trx_s');
       const total = totalItems(items) + totalItems(tambahanV);
 
+      const tambahanJson = tambahanV.map(({ id: mid, nama, nominal }) => ({ id: mid, nama, nominal }));
       await conn.execute(
         `INSERT INTO transaksi_syahriyah
          (id, nomor_kuitansi, kas_id, santri_id, santri_nama, santri_nis, tanggal_bayar, metode, keterangan, iuran_tambahan, items, total_pembayaran, created_at, created_by)
@@ -194,12 +280,25 @@ pembayaranRoutes.post(
           tanggalBayar,
           metode,
           keterangan || null,
-          tambahanV.length ? JSON.stringify(tambahanV) : null,
+          tambahanJson.length ? JSON.stringify(tambahanJson) : null,
           JSON.stringify(items),
           total,
           req.user?.id ?? null,
         ]
       );
+
+      await catatIuranTambahanKeMenuIuran(conn, {
+        modul: 'syahriyah',
+        refId: id,
+        nomorKuitansi,
+        santriId,
+        santriNama: String(santri.nama),
+        tanggalBayar,
+        metode,
+        keterangan,
+        userId: req.user?.id ?? null,
+        items: tambahanV,
+      });
 
       const kasId = newId('k');
       await conn.execute(
@@ -300,6 +399,7 @@ pembayaranRoutes.post(
       const id = newId('trx_k');
       const total = totalItems(items) + totalItems(tambahanV);
 
+      const tambahanJson = tambahanV.map(({ id: mid, nama, nominal }) => ({ id: mid, nama, nominal }));
       await conn.execute(
         `INSERT INTO transaksi_kilatan
          (id, nomor_kuitansi, kas_id, santri_id, santri_nama, santri_nis, tanggal_bayar, metode, keterangan, iuran_tambahan, items, total_pembayaran, created_at, created_by)
@@ -313,12 +413,25 @@ pembayaranRoutes.post(
           tanggalBayar,
           metode,
           keterangan || null,
-          tambahanV.length ? JSON.stringify(tambahanV) : null,
+          tambahanJson.length ? JSON.stringify(tambahanJson) : null,
           JSON.stringify(items),
           total,
           req.user?.id ?? null,
         ]
       );
+
+      await catatIuranTambahanKeMenuIuran(conn, {
+        modul: 'kilatan',
+        refId: id,
+        nomorKuitansi,
+        santriId,
+        santriNama: String(santri.nama),
+        tanggalBayar,
+        metode,
+        keterangan,
+        userId: req.user?.id ?? null,
+        items: tambahanV,
+      });
 
       const kasId = newId('k');
       await conn.execute(
@@ -485,6 +598,11 @@ const batalkanHandler = asyncHandler(async (req: any, res: any) => {
       const record = transaksi[0];
       if (!record) throw notFound('Pembayaran tidak ditemukan');
       if (record.status === 'Dibatalkan') throw conflict('Pembayaran ini sudah dibatalkan');
+      if (modul === 'iuran' && record.sumber_modul) {
+        throw badRequest(
+          `Pembayaran ini berasal dari ${String(record.sumber_modul)}; batalkan dari transaksi ${String(record.sumber_modul)} induknya`
+        );
+      }
 
       if (config.matriks) {
         const items = parseItems(record.items);
@@ -512,6 +630,36 @@ const batalkanHandler = asyncHandler(async (req: any, res: any) => {
       );
       if ((result as { affectedRows: number }).affectedRows !== 1) {
         throw conflict('Pembayaran ini sudah dibatalkan');
+      }
+
+      if (modul === 'syahriyah' || modul === 'kilatan') {
+        const iuranTerkait = await rowsFrom(
+          conn,
+          `SELECT p.id, p.nama_pembayar, m.nama AS iuran_nama
+           FROM iuran_pembayaran p LEFT JOIN master_iuran m ON m.id = p.iuran_id
+           WHERE p.sumber_modul = ? AND p.sumber_ref_id = ? AND p.status = 'Aktif'`,
+          [modul, id]
+        );
+        if (iuranTerkait.length) {
+          await conn.execute(
+            `UPDATE iuran_pembayaran
+             SET status = 'Dibatalkan', dibatalkan_at = NOW(), dibatalkan_oleh = ?, alasan_batal = ?
+             WHERE sumber_modul = ? AND sumber_ref_id = ? AND status = 'Aktif'`,
+            [userId, alasan, modul, id]
+          );
+          for (const row of iuranTerkait) {
+            await logActivity(
+              {
+                modul: 'Iuran',
+                aksi: 'Pembatalan',
+                deskripsi: `Membatalkan pembayaran iuran ${String(row.iuran_nama || '')} — ${String(row.nama_pembayar || '')}`,
+                ref_id: String(row.id),
+                userId: userId ?? undefined,
+              },
+              conn
+            );
+          }
+        }
       }
 
       await logActivity(

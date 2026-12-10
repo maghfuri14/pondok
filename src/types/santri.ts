@@ -20,6 +20,8 @@ export interface Santri {
   nama_wali: string;
   no_hp_santri: string;
   no_hp_wali: string;
+  alamat?: string;
+  tanggal_lahir?: string; // ISO date 'YYYY-MM-DD'
   kategori: KategoriSantri;
   status: StatusSantri;
   tanggal_masuk: string;  // ISO date 'YYYY-MM-DD'

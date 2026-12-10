@@ -103,8 +103,9 @@ export async function jalankanRekonsiliasi(): Promise<HasilRekonsiliasi> {
     ringkas[`${modul}_total_matriks`] = totalMatriks;
   }
 
-  // Iuran: setiap pembayaran harus punya kas tepat sebesar nominal; yang dibatalkan harus punya pembalik.
-  const iuran = await query<Rows>('SELECT id, status, nominal FROM iuran_pembayaran');
+  // Iuran: pembayaran langsung harus punya kas tepat sebesar nominal; yang berasal
+  // dari Syahriyah/Kilatan (sumber_modul terisi) kas-nya ikut transaksi induk.
+  const iuran = await query<Rows>('SELECT id, status, nominal, sumber_modul FROM iuran_pembayaran');
   const kasIuran = await query<Rows>(
     `SELECT k.id, k.sumber_ref_id, k.nominal,
             (SELECT COUNT(*) FROM buku_kas r WHERE r.pembalik_dari_id = k.id) AS balik_jumlah,
@@ -115,6 +116,7 @@ export async function jalankanRekonsiliasi(): Promise<HasilRekonsiliasi> {
   for (const k of kasIuran) kasIuranByRef.set(String(k.sumber_ref_id), k);
   const idIuran = new Set(iuran.map((r) => String(r.id)));
   for (const r of iuran) {
+    if (r.sumber_modul) continue;
     const id = String(r.id);
     const kas = kasIuranByRef.get(id);
     if (!kas) {

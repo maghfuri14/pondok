@@ -176,7 +176,7 @@ const MONTH_NAMES_IND = [
 ];
 
 function formatDateIndo(dateStr: string): string {
-  // Samakan tanggal struk layar, PDF, dan cetak: dd-MMMM-yyyy.
+  // Samakan tanggal struk layar, PDF, dan cetak: dd/mm/yyyy.
   return dateStr ? formatTanggalStruk(dateStr) : '';
 }
 

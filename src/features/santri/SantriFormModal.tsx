@@ -1,4 +1,4 @@
-import { todayLocal } from '../../lib/core';
+import { todayLocal, isValidCalendarDate, tanggalKeYmd } from '../../lib/core';
 import React, { useState, useEffect, useRef } from 'react';
 import { X, Upload, Check, Home, Building2, Calendar, UserCheck, UserX, Wand2, Trash2 } from 'lucide-react';
 import { Santri, KategoriSantri, StatusSantri, PeriodeNonaktif } from '../../types/santri';
@@ -30,6 +30,8 @@ export const SantriFormModal: React.FC<SantriFormModalProps> = ({
   const [namaWali, setNamaWali] = useState('');
   const [noHpSantri, setNoHpSantri] = useState('');
   const [noHpWali, setNoHpWali] = useState('');
+  const [alamat, setAlamat] = useState('');
+  const [tanggalLahir, setTanggalLahir] = useState('');
   const [kategori, setKategori] = useState<KategoriSantri>('Mukim');
   const [status, setStatus] = useState<StatusSantri>('Aktif');
   const [tanggalMasuk, setTanggalMasuk] = useState(
@@ -67,10 +69,12 @@ export const SantriFormModal: React.FC<SantriFormModalProps> = ({
               setNamaWali(data.nama_wali);
               setNoHpSantri(data.no_hp_santri);
               setNoHpWali(data.no_hp_wali);
+              setAlamat(data.alamat || '');
+              setTanggalLahir(tanggalKeYmd(data.tanggal_lahir) || '');
               setKategori(data.kategori);
               setStatus(data.status);
-              setTanggalMasuk(data.tanggal_masuk);
-              setTanggalKeluar(data.tanggal_keluar || '');
+              setTanggalMasuk(tanggalKeYmd(data.tanggal_masuk) || todayLocal());
+              setTanggalKeluar(tanggalKeYmd(data.tanggal_keluar) || '');
               setPeriodeNonaktif(data.periode_nonaktif || []);
               setCatatan(data.catatan || '');
               setFoto(data.foto || '');
@@ -87,6 +91,8 @@ export const SantriFormModal: React.FC<SantriFormModalProps> = ({
         setNamaWali('');
         setNoHpSantri('');
         setNoHpWali('');
+        setAlamat('');
+        setTanggalLahir('');
         setKategori('Mukim');
         setStatus('Aktif');
         setTanggalMasuk(todayLocal());
@@ -182,6 +188,9 @@ export const SantriFormModal: React.FC<SantriFormModalProps> = ({
     }
 
     if (!tanggalMasuk) newErrors.tanggalMasuk = 'Tanggal masuk wajib diisi';
+    if (tanggalLahir && !isValidCalendarDate(tanggalLahir)) {
+      newErrors.tanggalLahir = 'Tanggal lahir tidak valid';
+    }
 
     // Tanggal keluar wajib untuk santri Tidak Aktif, dan tidak boleh sebelum tanggal masuk
     if (status === 'Tidak Aktif') {
@@ -236,9 +245,11 @@ export const SantriFormModal: React.FC<SantriFormModalProps> = ({
           nama_wali: namaWali.trim(),
           no_hp_santri: noHpSantri.trim(),
           no_hp_wali: noHpWali.trim(),
+          alamat: alamat.trim(),
+          tanggal_lahir: (tanggalLahir || null) as unknown as string | undefined,
           kategori,
           status,
-          tanggal_masuk: tanggalMasuk,
+          tanggal_masuk: tanggalKeYmd(tanggalMasuk) || tanggalMasuk,
           ...(status === 'Tidak Aktif'
             ? {
                 tanggal_keluar: payloadTanggalKeluar,
@@ -256,9 +267,11 @@ export const SantriFormModal: React.FC<SantriFormModalProps> = ({
           nama_wali: namaWali.trim(),
           no_hp_santri: noHpSantri.trim(),
           no_hp_wali: noHpWali.trim(),
+          ...(alamat.trim() ? { alamat: alamat.trim() } : {}),
+          ...(tanggalLahir ? { tanggal_lahir: tanggalLahir } : {}),
           kategori,
           status,
-          tanggal_masuk: tanggalMasuk,
+          tanggal_masuk: tanggalKeYmd(tanggalMasuk) || tanggalMasuk,
           ...(status === 'Tidak Aktif'
             ? {
                 tanggal_keluar: payloadTanggalKeluar,
@@ -495,6 +508,41 @@ export const SantriFormModal: React.FC<SantriFormModalProps> = ({
                 }`}
               />
               {errors.noHpWali && <p className="text-xs text-red-500 mt-1">{errors.noHpWali}</p>}
+            </div>
+          </div>
+
+          {/* Row 4b: Tanggal Lahir & Alamat */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label htmlFor="tanggalLahir" className="block text-xs font-semibold text-slate-700 mb-1">
+                Tanggal Lahir
+              </label>
+              <input
+                id="tanggalLahir"
+                type="date"
+                value={tanggalLahir}
+                onChange={(e) => setTanggalLahir(e.target.value)}
+                className={`w-full px-3 py-2.5 text-sm border rounded-lg outline-none transition-colors ${
+                  errors.tanggalLahir
+                    ? 'border-red-500 ring-1 ring-red-500'
+                    : 'border-slate-300 focus:border-[#059669] focus:ring-1 focus:ring-[#059669]'
+                }`}
+              />
+              {errors.tanggalLahir && <p className="text-xs text-red-500 mt-1">{errors.tanggalLahir}</p>}
+            </div>
+
+            <div>
+              <label htmlFor="alamat" className="block text-xs font-semibold text-slate-700 mb-1">
+                Alamat
+              </label>
+              <input
+                id="alamat"
+                type="text"
+                value={alamat}
+                onChange={(e) => setAlamat(e.target.value)}
+                placeholder="Alamat lengkap santri"
+                className="w-full px-3 py-2.5 text-sm border border-slate-300 rounded-lg outline-none focus:border-[#059669] focus:ring-1 focus:ring-[#059669]"
+              />
             </div>
           </div>
 

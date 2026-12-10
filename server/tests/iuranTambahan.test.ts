@@ -15,24 +15,44 @@ function buatConn(barisById: Baris[], barisByNama: Baris[] = []): PoolConnection
   } as unknown as PoolConnection;
 }
 
-const master = { id: 'iur-1796031782072', nama: 'Pendaftaran', tipe: 'Keduanya', nominal: 130000 };
+const master = { id: 'mst-1796031782072', nama: 'Pendaftaran', nominal_default: 130000, jenis_periode: 'sekali', status: 'Aktif' };
 
-test('iuran tambahan diverifikasi dari id master', async () => {
+test('iuran tambahan diverifikasi dari id master_iuran', async () => {
   const hasil = await verifikasiIuranTambahan(
     buatConn([master]),
     [{ id: master.id, nama: 'Pendaftaran', nominal: 130000 }],
     'Syahriyah'
   );
-  assert.deepEqual(hasil, [{ id: master.id, nama: 'Pendaftaran', nominal: 130000 }]);
+  assert.deepEqual(hasil, [{ id: master.id, nama: 'Pendaftaran', nominal: 130000, jenis_periode: 'sekali' }]);
 });
 
-test('id UI lama tetap diterima lewat fallback nama, nominal memakai master', async () => {
+test('nominal iuran tambahan dapat disesuaikan dari nominal_default master_iuran', async () => {
+  const hasil = await verifikasiIuranTambahan(
+    buatConn([master]),
+    [{ id: master.id, nama: 'Pendaftaran', nominal: 50000 }],
+    'Kilatan'
+  );
+  assert.deepEqual(hasil, [{ id: master.id, nama: 'Pendaftaran', nominal: 50000, jenis_periode: 'sekali' }]);
+});
+
+test('id UI lama tetap diterima lewat fallback nama', async () => {
   const hasil = await verifikasiIuranTambahan(
     buatConn([], [master]),
     [{ id: 'i_1796031800000', nama: 'pendaftaran', nominal: 130000 }],
     'Syahriyah'
   );
-  assert.deepEqual(hasil, [{ id: master.id, nama: 'Pendaftaran', nominal: 130000 }]);
+  assert.deepEqual(hasil, [{ id: master.id, nama: 'Pendaftaran', nominal: 130000, jenis_periode: 'sekali' }]);
+});
+
+test('master iuran nonaktif ditolak', async () => {
+  await assert.rejects(
+    verifikasiIuranTambahan(
+      buatConn([{ ...master, status: 'Nonaktif' }]),
+      [{ id: master.id, nama: 'Pendaftaran', nominal: 130000 }],
+      'Syahriyah'
+    ),
+    /tidak aktif/
+  );
 });
 
 test('nama tidak ditemukan di master ditolak', async () => {

@@ -1,5 +1,6 @@
 import { storage } from './storage';
 import { apiRequest } from './apiClient';
+import { tanggalKeYmd } from './core';
 
 type Row = Record<string, any>;
 
@@ -92,6 +93,9 @@ export async function syncFromApi(): Promise<void> {
     'al_hidayah_santri',
     sebagaiArray(d.santri).map((row) => ({
       ...row,
+      tanggal_masuk: tanggalKeYmd(row.tanggal_masuk) ?? row.tanggal_masuk,
+      tanggal_keluar: row.tanggal_keluar ? (tanggalKeYmd(row.tanggal_keluar) ?? null) : null,
+      tanggal_lahir: row.tanggal_lahir ? (tanggalKeYmd(row.tanggal_lahir) ?? null) : null,
       periode_nonaktif: periods
         .filter((p) => p.santri_id === row.id)
         .map((p) => ({ mulai: p.mulai, ...(p.sampai ? { sampai: p.sampai } : {}) })),
@@ -128,6 +132,9 @@ export async function syncFromApi(): Promise<void> {
     sebagaiArray(d.iuran_pembayaran).map((row) => ({
       ...row,
       iuran_nama: String(row.iuran_nama ?? iuranNamaById.get(String(row.iuran_id)) ?? ''),
+      ...(row.sumber_modul
+        ? { sumber: { modul: row.sumber_modul, ref_id: row.sumber_ref_id } }
+        : {}),
     }))
   );
   simpan('al_hidayah_iuran_tambahan', sebagaiArray(d.iuran_tambahan));

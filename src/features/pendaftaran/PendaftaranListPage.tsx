@@ -16,6 +16,7 @@ import { showToast } from '../../components/ui/Toast';
 import { authStore, AuthUser } from '../../store/authStore';
 import { useNavigate } from 'react-router-dom';
 import { DataTableToolbar, type FilterOption } from '../../components/ui/DataTableToolbar';
+import { formatTanggalTable } from '../../lib/formatter';
 
 const FILTER_OPTIONS: FilterOption[] = [
   {
@@ -96,12 +97,7 @@ export const PendaftaranListPage: React.FC = () => {
   const formatDateStr = (dateStr: string) => {
     if (!dateStr) return '-';
     try {
-      const d = new Date(dateStr);
-      return d.toLocaleDateString('id-ID', {
-        day: 'numeric',
-        month: 'short',
-        year: 'numeric',
-      });
+      return formatTanggalTable(dateStr);
     } catch {
       return dateStr;
     }

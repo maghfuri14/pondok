@@ -16,5 +16,12 @@ export interface IuranPembayaran {
   metode?: string;
   keterangan?: string;
   kas_id?: string;
+  /** Diisi jika iuran dibayar bersamaan dengan transaksi Syahriyah atau Kilatan. */
+  sumber?: {
+    modul: 'syahriyah' | 'kilatan';
+    ref_id: string;
+    nomor_kuitansi?: string;
+  };
+  status?: 'Aktif' | 'Dibatalkan';
   created_at: string;
 }
