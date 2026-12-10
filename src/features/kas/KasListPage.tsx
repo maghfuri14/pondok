@@ -39,7 +39,25 @@ function AksiTooltip({ label }: { label: string }) {
 export const KasListPage: React.FC = () => {
   const [user, setUser] = useState<AuthUser | null>(null);
   const isPemilik = user?.role === 'pemilik';
-  const isSuperAdmin = user?.role === 'super_admin';
+
+  // Bukti tidak ikut di daftar (berat); diambil per entri saat dibuka.
+  const bukaBukti = async (id: string) => {
+    try {
+      const data = await kasService.getKasById(id);
+      if (!data?.bukti) {
+        showToast('Bukti tidak ditemukan', 'error');
+        return;
+      }
+      const [meta, base64] = data.bukti.split(',');
+      const mime = meta.slice(5, meta.indexOf(';'));
+      const bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
+      const url = URL.createObjectURL(new Blob([bytes], { type: mime }));
+      window.open(url, '_blank', 'noopener');
+      setTimeout(() => URL.revokeObjectURL(url), 60000);
+    } catch {
+      showToast('Gagal membuka bukti', 'error');
+    }
+  };
 
   useEffect(() => {
     authStore.getUser().then(setUser);
@@ -521,9 +539,13 @@ export const KasListPage: React.FC = () => {
                     </td>
                     <td className="px-4 py-3 text-center whitespace-nowrap">
                       <div className="flex items-center justify-center gap-1">
-                        {item.bukti && (
+                        {item.punya_bukti && (
                           <a
-                            href={item.bukti}
+                            href="#"
+                            onClick={(e) => {
+                              e.preventDefault();
+                              void bukaBukti(item.id);
+                            }}
                             target="_blank"
                             rel="noreferrer"
                             aria-label={`Lihat bukti ${item.kategori_nama}`}
@@ -571,7 +593,7 @@ export const KasListPage: React.FC = () => {
                           </button>
                         )}
 
-                        {isSuperAdmin && !item.sumber && (
+                        {!isPemilik && !item.sumber && (
                           <button
                             onClick={() => setDeleteConfirmKas(item)}
                             aria-label="Hapus transaksi kas"
@@ -617,9 +639,13 @@ export const KasListPage: React.FC = () => {
                       {item.jenis}
                     </span>
                     <div className="flex items-center gap-1">
-                      {item.bukti && (
+                      {item.punya_bukti && (
                         <a
-                          href={item.bukti}
+                          href="#"
+                            onClick={(e) => {
+                              e.preventDefault();
+                              void bukaBukti(item.id);
+                            }}
                           target="_blank"
                           rel="noreferrer"
                           aria-label={`Lihat bukti ${item.kategori_nama}`}
@@ -668,7 +694,7 @@ export const KasListPage: React.FC = () => {
                           <AksiTooltip label="Edit" />
                         </button>
                       )}
-                      {isSuperAdmin && !item.sumber && (
+                      {!isPemilik && !item.sumber && (
                         <button
                           type="button"
                           onClick={() => setDeleteConfirmKas(item)}

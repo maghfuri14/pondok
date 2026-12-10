@@ -1,3 +1,4 @@
+import { lokalDilarang } from './apiClient';
 import { storage } from './storage';
 import { hanyaSuperAdmin } from './authz';
 import {
@@ -197,146 +198,7 @@ export const kilatanService = {
     items: KilatanItemInput[],
     transaksiData: KilatanTransaksiData
   ): Promise<KilatanTransaksiRecord> {
-    await delay(300);
-
-    const santri = (await santriService.getSantriList()).find((s) => s.id === santriId);
-    if (!santri) throw new Error('Data santri tidak ditemukan');
-    if (!items.length) throw new Error('Tidak ada item pembayaran yang dipilih');
-    if (!transaksiData.tanggal_bayar || !isValidCalendarDate(transaksiData.tanggal_bayar)) {
-      throw new Error('Tanggal bayar tidak valid');
-    }
-
-    const seen = new Set<string>();
-    for (const item of items) {
-      if (!KILATAN_EVENTS.includes(item.event)) {
-        throw new Error(`Event kilatan "${item.event}" tidak dikenal`);
-      }
-      const key = `${item.tahun}-${item.event}`;
-      if (seen.has(key)) throw new Error(`Event ${item.event} ${item.tahun} dipilih lebih dari sekali`);
-      seen.add(key);
-      if (!isNominalValid(item.nominal)) {
-        throw new Error(`Nominal event ${item.event} harus bilangan bulat rupiah dan lebih dari 0`);
-      }
-    }
-
-    const storedMatrix = getStoredMatrixData();
-    if (!storedMatrix[santriId]) storedMatrix[santriId] = {};
-
-    for (const item of items) {
-      if (isKilatanBeforeEntry(santri.tanggal_masuk, item.tahun, item.event)) {
-        throw new Error(
-          `Pembayaran tidak dapat dilakukan untuk ${item.event} tahun ${item.tahun} karena sebelum tanggal santri masuk (${santri.tanggal_masuk})`
-        );
-      }
-      if (isKilatanSetelahKeluar(santri, item.tahun, item.event)) {
-        throw new Error(
-          `Pembayaran tidak dapat dilakukan untuk ${item.event} tahun ${item.tahun} karena santri tidak aktif pada bulan tersebut`
-        );
-      }
-
-      let yearRecords = storedMatrix[santriId][item.tahun];
-      if (!yearRecords) {
-        yearRecords = await createEmptyKilatanYear(item.tahun);
-        storedMatrix[santriId][item.tahun] = yearRecords;
-      }
-      const index = yearRecords.findIndex((r) => r.event === item.event);
-      if (index === -1) throw new Error(`Event ${item.event} tahun ${item.tahun} tidak ditemukan`);
-
-      const current = yearRecords[index];
-      let nominalTagihan = current.nominal_tagihan || 0;
-      if (nominalTagihan <= 0) {
-        nominalTagihan = await getTarifKilatanForEvent(item.tahun, item.event);
-      }
-      const sudahDibayar = Math.max(0, current.total_dibayar || 0);
-      const sisa = Math.max(0, nominalTagihan - sudahDibayar);
-
-      if (sisa <= 0 || current.status === 'Lunas') {
-        throw new Error(`Event ${item.event} tahun ${item.tahun} sudah lunas. Tidak dapat menambah pembayaran.`);
-      }
-      if (item.nominal > sisa) {
-        throw new Error(
-          `Nominal event ${item.event} melebihi sisa tagihan (Rp ${sisa.toLocaleString('id-ID')}).`
-        );
-      }
-
-      const newTotal = sudahDibayar + item.nominal;
-      yearRecords[index] = {
-        ...current,
-        nominal_tagihan: nominalTagihan,
-        total_dibayar: Math.min(newTotal, nominalTagihan),
-        status: newTotal >= nominalTagihan ? 'Lunas' : 'Sebagian',
-      };
-    }
-
-    const totalItems = items.reduce((sum, i) => sum + i.nominal, 0);
-    const totalIuranLain = (transaksiData.iuran_tambahan || []).reduce((sum, i) => sum + i.nominal, 0);
-    const totalPembayaran = totalItems + totalIuranLain;
-
-    const restore = snapshotKeys([STORAGE_KEY, TRANSAKSI_KEY, KAS_STORAGE_KEY, KEY_NOMOR_KUITANSI, IURAN_PEMBAYARAN_KEY]);
-    try {
-      saveMatrixData(storedMatrix);
-
-      const eventSummary = items
-        .map((it) => `${it.event} ${it.tahun}`)
-        .join(', ');
-      let kasKeterangan = `Kilatan ${santri.nama} (${eventSummary})`;
-      if (transaksiData.iuran_tambahan && transaksiData.iuran_tambahan.length > 0) {
-        kasKeterangan += ` + ${transaksiData.iuran_tambahan.map((i) => i.nama).join(', ')}`;
-      }
-      if (transaksiData.keterangan?.trim()) {
-        kasKeterangan += ` (${transaksiData.keterangan.trim()})`;
-      }
-
-      const tahunBayar = parseInt(transaksiData.tanggal_bayar.slice(0, 4), 10);
-      const recordId = generateId('kt');
-      const kas = await kasService.createKas({
-        jenis: 'Pemasukan',
-        kategori_nama: 'Kilatan',
-        tanggal: transaksiData.tanggal_bayar,
-        nominal: totalPembayaran,
-        keterangan: kasKeterangan,
-        sumber: { modul: 'kilatan', ref_id: recordId },
-      });
-
-      const newRecord: KilatanTransaksiRecord = {
-        id: recordId,
-        nomor_kuitansi: nextNomorKuitansi(tahunBayar),
-        kas_id: kas.id,
-        santri_id: santri.id,
-        santri_nama: santri.nama,
-        santri_nis: santri.nis,
-        items,
-        transaksi_data: transaksiData,
-        total_pembayaran: totalPembayaran,
-        created_at: new Date().toISOString(),
-      };
-      saveTransaksiData([newRecord, ...getStoredTransaksiData()]);
-      if (transaksiData.iuran_tambahan && transaksiData.iuran_tambahan.length > 0) {
-        await catatIuranDariTransaksi({
-          modul: 'kilatan',
-          ref_id: recordId,
-          nomor_kuitansi: newRecord.nomor_kuitansi,
-          santri_id: santri.id,
-          santri_nama: santri.nama,
-          tanggal_bayar: transaksiData.tanggal_bayar,
-          metode: transaksiData.metode,
-          keterangan: transaksiData.keterangan,
-          kas_id: kas.id,
-          created_at: newRecord.created_at,
-          items: transaksiData.iuran_tambahan,
-        });
-      }
-      activityLogService.catat({
-        modul: 'Kilatan',
-        aksi: 'Pembayaran',
-        deskripsi: `Pembayaran kilatan ${santri.nama} (${newRecord.nomor_kuitansi}) Rp${totalPembayaran.toLocaleString('id-ID')}`,
-        ref_id: newRecord.id,
-      });
-      return newRecord;
-    } catch (err) {
-      restore();
-      throw err;
-    }
+    throw lokalDilarang('simpanPembayaranKilatan');
   },
 
   /**
@@ -348,45 +210,7 @@ export const kilatanService = {
    * Jika salah satu langkah gagal, seluruh perubahan dikembalikan.
    */
   async batalkanPembayaran(recordId: string, _alasan?: string): Promise<void> {
-    hanyaSuperAdmin('membatalkan pembayaran kilatan');
-    const transaksi = getStoredTransaksiData();
-    const record = transaksi.find((t) => t.id === recordId);
-    if (!record) throw new Error('Transaksi tidak ditemukan atau sudah dibatalkan');
-
-    const storedMatrix = getStoredMatrixData();
-    const newMatrix: MatrixStore = JSON.parse(JSON.stringify(storedMatrix));
-    for (const item of record.items || []) {
-      const yearRecords = newMatrix[record.santri_id]?.[item.tahun];
-      const index = (yearRecords || []).findIndex((r) => r.event === item.event);
-      if (index === -1) {
-        throw new Error(
-          `Data matriks event ${item.event}/${item.tahun} tidak ditemukan; pembatalan tetap memerlukan data tersebut`
-        );
-      }
-      const current = yearRecords[index];
-      const sisaDibayar = Math.max(0, (current.total_dibayar || 0) - item.nominal);
-      const nominal = current.nominal_tagihan || 0;
-      const status: StatusKilatan =
-        nominal > 0 && sisaDibayar >= nominal ? 'Lunas' : sisaDibayar > 0 ? 'Sebagian' : 'Belum';
-      yearRecords[index] = { ...current, total_dibayar: sisaDibayar, status };
-    }
-
-    const restore = snapshotKeys([STORAGE_KEY, TRANSAKSI_KEY, KAS_STORAGE_KEY, IURAN_PEMBAYARAN_KEY]);
-    try {
-      saveMatrixData(newMatrix);
-      saveTransaksiData(transaksi.filter((t) => t.id !== recordId));
-      hapusIuranDariTransaksi('kilatan', record.id);
-      await kasService.deleteKasSumber('kilatan', record.id);
-      activityLogService.catat({
-        modul: 'Kilatan',
-        aksi: 'Pembatalan',
-        deskripsi: `Membatalkan pembayaran kilatan ${record.santri_nama} (${record.nomor_kuitansi})`,
-        ref_id: record.id,
-      });
-    } catch (err) {
-      restore();
-      throw err;
-    }
+    throw lokalDilarang('batalkanPembayaran');
   },
 };
 

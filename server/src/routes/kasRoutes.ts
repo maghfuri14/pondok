@@ -7,6 +7,8 @@ import { asyncHandler, badRequest, conflict, forbidden, notFound } from '../erro
 import { newId } from '../id';
 import { WRITE_ROLES } from '../roles';
 import { isValidCalendarDate } from '../validation';
+import { cekTahunTertutup, tahunDari } from '../tutupBuku';
+import { pastikanTanggalHariIni } from '../keuangan';
 
 /**
  * Buku kas manual. Entri dari pembayaran (sumber_modul) dan entri pembalik
@@ -50,7 +52,7 @@ async function validasiKas(input: Record<string, unknown>): Promise<KasInput> {
   if (!daftar[0]) throw badRequest(`Kategori "${kategori}" tidak terdaftar untuk jenis ${input.jenis}`);
   const keterangan = typeof input.keterangan === 'string' && input.keterangan.trim() ? input.keterangan.trim() : null;
   const buktiMentah = typeof input.bukti === 'string' ? input.bukti.trim() : '';
-  if (buktiMentah && !/^data:image\/[a-z+]+;base64,/i.test(buktiMentah)) {
+  if (buktiMentah && !/^data:image\/(png|jpe?g|webp);base64,/i.test(buktiMentah)) {
     throw badRequest('Bukti harus berupa gambar');
   }
   if (buktiMentah.length > 120000) throw badRequest('Ukuran bukti terlalu besar');
@@ -66,26 +68,41 @@ async function validasiKas(input: Record<string, unknown>): Promise<KasInput> {
 
 export const kasRoutes = Router();
 
+/** Apakah id ini baru saja dihapus (≤ 24 jam), sehingga boleh dipulihkan dari undo. */
+async function adalahPemulihanTerbaru(id: string): Promise<boolean> {
+  const rows = await query<Rows>(
+    "SELECT 1 AS ada FROM activity_log WHERE ref_id = ? AND modul = 'Kas' AND aksi = 'Hapus' AND waktu >= NOW() - INTERVAL 1 DAY LIMIT 1",
+    [id]
+  );
+  return Boolean(rows[0]);
+}
+
 kasRoutes.post(
   '/',
   requireAuth,
   requireRole(...WRITE_ROLES),
   asyncHandler(async (req, res) => {
     const input = await validasiKas(req.body ?? {});
-    // Undo penghapusan mengirim id asli; dipertahankan bila belum dipakai.
+    // Undo penghapusan mengirim id asli dan tanggal asli; itu boleh dipulihkan
+    // hanya jika entri tersebut dihapus dalam 24 jam terakhir.
     const idKiriman = typeof req.body?.id === 'string' ? req.body.id.trim() : '';
     if (idKiriman.length > 36) throw badRequest('Id kas terlalu panjang');
+    const pemulihan = idKiriman ? await adalahPemulihanTerbaru(idKiriman) : false;
+    if (!pemulihan) pastikanTanggalHariIni(input.tanggal, 'Tanggal kas');
+    await cekTahunTertutup(null, tahunDari(input.tanggal));
+    const waktu = new Date();
     const id = idKiriman || newId('k');
     const sudahAda = await query<Rows>('SELECT 1 AS ada FROM buku_kas WHERE id = ?', [id]);
     if (sudahAda[0]) throw conflict('Id kas sudah digunakan');
     await execute(
       `INSERT INTO buku_kas (id, tanggal, jenis, kategori_nama, nominal, keterangan, bukti, created_at, created_by)
-       VALUES (?, ?, ?, ?, ?, ?, ?, NOW(), ?)`,
-      [id, input.tanggal, input.jenis, input.kategori_nama, input.nominal, input.keterangan, input.bukti, req.user?.id ?? null]
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [id, input.tanggal, input.jenis, input.kategori_nama, input.nominal, input.keterangan, input.bukti, waktu, req.user?.id ?? null]
     );
     await logActivity({
       modul: 'Kas',
       aksi: 'Tambah',
+      waktu,
       deskripsi: `Kas ${input.jenis} ${input.kategori_nama} Rp${input.nominal.toLocaleString('id-ID')} (${input.tanggal})`,
       ref_id: id,
       userId: req.user?.id,
@@ -118,8 +135,12 @@ kasRoutes.put(
       keterangan: lama.keterangan,
       bukti: lama.bukti,
     };
+    const tanggalAwal = String(gabungan.tanggal);
     for (const f of FIELD) if (Object.prototype.hasOwnProperty.call(body, f)) gabungan[f] = body[f];
     const valid = await validasiKas(gabungan);
+    if (valid.tanggal !== tanggalAwal) throw badRequest('Tanggal kas tidak dapat diubah');
+    await cekTahunTertutup(null, tahunDari(lama.tanggal as Date | string));
+    await cekTahunTertutup(null, tahunDari(valid.tanggal));
 
     await execute(
       `UPDATE buku_kas SET tanggal = ?, jenis = ?, kategori_nama = ?, nominal = ?, keterangan = ?, bukti = ? WHERE id = ?`,
@@ -141,17 +162,23 @@ kasRoutes.delete(
   requireAuth,
   requireRole(...WRITE_ROLES),
   asyncHandler(async (req, res) => {
-    const rows = await query<Rows>('SELECT sumber_modul, pembalik_dari_id, kategori_nama FROM buku_kas WHERE id = ?', [req.params.id]);
+    const rows = await query<Rows>('SELECT * FROM buku_kas WHERE id = ?', [req.params.id]);
     if (!rows[0]) throw notFound('Transaksi kas tidak ditemukan');
     if (rows[0].sumber_modul) throw forbidden('Transaksi dari pembayaran harus dibatalkan dari menu asalnya');
     if (rows[0].pembalik_dari_id) throw forbidden('Entri pembalikan tidak dapat dihapus');
+    await cekTahunTertutup(null, tahunDari(rows[0].tanggal as Date | string));
     const dibalik = await query<Rows>('SELECT 1 AS ada FROM buku_kas WHERE pembalik_dari_id = ?', [req.params.id]);
     if (dibalik[0]) throw conflict('Entri ini sudah memiliki pembalikan dan tidak dapat dihapus');
+    const entri = rows[0];
     await execute('DELETE FROM buku_kas WHERE id = ?', [req.params.id]);
+    // Log menyimpan isi entri agar jejak tetap ada setelah dihapus (tanpa base64 bukti).
+    const tanggal = entri.tanggal instanceof Date ? entri.tanggal.toLocaleDateString('sv-SE') : String(entri.tanggal);
+    const ketBukti = entri.bukti ? ' (ada bukti)' : '';
+    const ketKeterangan = entri.keterangan ? ` — ${String(entri.keterangan)}` : '';
     await logActivity({
       modul: 'Kas',
       aksi: 'Hapus',
-      deskripsi: `Menghapus kas ${String(rows[0].kategori_nama)}`,
+      deskripsi: `Menghapus kas ${tanggal} ${String(entri.jenis)} ${String(entri.kategori_nama)} Rp${Number(entri.nominal).toLocaleString('id-ID')}${ketKeterangan}${ketBukti}`,
       ref_id: req.params.id,
       userId: req.user?.id,
     });
@@ -170,6 +197,8 @@ kasRoutes.use(
     searchFields: ['keterangan', 'kategori_nama'],
     filterFields: ['jenis', 'kategori_nama'],
     orderBy: '`tanggal` DESC',
+    // Daftar tidak membawa base64 bukti (berat); bukti diambil per entri lewat GET /:id.
+    listColumns: 'id, tanggal, jenis, kategori_nama, nominal, keterangan, sumber_modul, sumber_ref_id, pembalik_dari_id, created_at, created_by, (bukti IS NOT NULL) AS punya_bukti',
     auditModul: 'Kas',
     writeRoles: [],
   })

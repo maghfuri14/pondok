@@ -102,7 +102,6 @@ const STATUS_PENDAFTARAN_OPTIONS: FilterOption[] = [
   { value: 'Semua', label: 'Semua Status' },
   { value: 'Baru', label: 'Baru' },
   { value: 'Diterima', label: 'Diterima' },
-  { value: 'Menjadi Santri', label: 'Menjadi Santri' },
   { value: 'Ditolak', label: 'Ditolak' },
 ];
 
@@ -141,6 +140,8 @@ export const LaporanPage: React.FC = () => {
   const [keuanganData, setKeuanganData] = useState<LaporanKeuanganData | null>(null);
   const [santriData, setSantriData] = useState<Santri[]>([]);
   const [pendaftaranData, setPendaftaranData] = useState<Pendaftaran[]>([]);
+  // Santri baru pada periode (dari data santri, tidak bergantung pada data pendaftaran yang sudah dihapus setelah konversi).
+  const [jumlahSantriBaru, setJumlahSantriBaru] = useState(0);
   const [syahriyahData, setSyahriyahData] = useState<LaporanSyahriyahRow[]>([]);
   const [iuranData, setIuranData] = useState<LaporanIuranRow[]>([]);
   const [kilatanData, setKilatanData] = useState<LaporanKilatanRow[]>([]);
@@ -174,6 +175,14 @@ export const LaporanPage: React.FC = () => {
       } else if (activeTab === 'pendaftaran') {
         const res = await laporanService.getLaporanPendaftaran(tahun, bulan, statusPendaftaran);
         setPendaftaranData(res);
+        const santriSemua = await laporanService.getLaporanSantri('Semua', 'Semua');
+        setJumlahSantriBaru(
+          santriSemua.filter((s) => {
+            const [y, m] = String(s.tanggal_masuk ?? '').split('-').map(Number);
+            if (y !== tahun) return false;
+            return bulan === 'Semua' || String(m) === bulan;
+          }).length
+        );
       } else if (activeTab === 'syahriyah') {
         const res = await laporanService.getLaporanSyahriyah(tahun, kategoriSantri);
         setSyahriyahData(res);
@@ -632,7 +641,7 @@ export const LaporanPage: React.FC = () => {
 
       const baruCount = pendaftaranData.filter((p) => p.status === 'Baru').length;
       const diterimaCount = pendaftaranData.filter((p) => p.status === 'Diterima').length;
-      const santriCount = pendaftaranData.filter((p) => p.status === 'Menjadi Santri').length;
+      const santriCount = jumlahSantriBaru;
 
       return {
         title: 'Laporan Pendaftaran Santri Baru',
@@ -1368,7 +1377,7 @@ export const LaporanPage: React.FC = () => {
                 <td className="px-4 py-3"></td>
                 <td className="px-4 py-3"></td>
                 <td className="px-4 py-3 text-right font-mono text-emerald-700">
-                  {pendaftaranRows.filter((p) => p.status === 'Diterima' || p.status === 'Menjadi Santri').length} Lolos
+                  {pendaftaranRows.filter((p) => p.status === 'Diterima').length + jumlahSantriBaru} Lolos
                 </td>
               </tr>
             </tfoot>

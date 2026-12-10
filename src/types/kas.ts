@@ -11,6 +11,8 @@ export interface Kas {
   keterangan?: string;
   /** Bukti transaksi opsional berupa data URL gambar yang sudah dikompresi. */
   bukti?: string;
+  /** Ada tidaknya bukti; daftar tidak membawa isinya. */
+  punya_bukti?: boolean;
   /** Diisi jika entri berasal dari pembayaran. Entri ber-sumber tidak bisa diedit/dihapus langsung. */
   sumber?: { modul: SumberKas; ref_id: string };
   created_at: string;

@@ -18,6 +18,8 @@ export interface CrudOptions {
   auditModul?: ActivityInput['modul'];
   /** Role yang boleh menulis; default semua peran terautentikasi. */
   writeRoles?: Role[];
+  /** Kolom untuk daftar (GET /). Default semua kolom. */
+  listColumns?: string;
 }
 
 function pickFields(body: Record<string, unknown>, fields: string[]): Record<string, unknown> {
@@ -58,6 +60,27 @@ function normalizeCalendarDate(value: unknown): string | undefined {
 }
 
 /** CRUD generik dengan whitelist kolom agar tidak ada SQL injection lewat nama kolom. */
+/** Audit detail: nilai panjang (mis. bukti base64) dipotong agar log tidak membengkak. */
+const BATAS_NILAI_LOG = 200;
+function ringkasNilai(v: unknown): string {
+  const teks = v instanceof Date ? v.toISOString() : String(v ?? '∅');
+  return teks.length > BATAS_NILAI_LOG ? `${teks.slice(0, BATAS_NILAI_LOG)}…(${teks.length} karakter)` : teks;
+}
+function deskripsiUbah(table: string, id: string, lama: Record<string, unknown> | undefined, baru: Record<string, unknown>): string {
+  const perubahan = Object.keys(baru)
+    .filter((k) => String(lama?.[k] ?? '') !== String(baru[k] ?? ''))
+    .map((k) => `${k}: ${ringkasNilai(lama?.[k])} → ${ringkasNilai(baru[k])}`);
+  return `Mengubah ${table} (${id})` + (perubahan.length ? `: ${perubahan.join('; ')}` : ' tanpa perubahan nilai');
+}
+function deskripsiHapus(table: string, id: string, lama: Record<string, unknown> | undefined): string {
+  if (!lama) return `Menghapus data ${table} (${id})`;
+  const isi = Object.keys(lama)
+    .filter((k) => k !== 'password_hash')
+    .map((k) => `${k}=${ringkasNilai(lama[k])}`)
+    .join('; ');
+  return `Menghapus data ${table} (${id}): ${isi}`;
+}
+
 export function crudRouter(options: CrudOptions): Router {
   const router = Router();
   const writableRoles = options.writeRoles;
@@ -90,7 +113,7 @@ export function crudRouter(options: CrudOptions): Router {
       const order = options.orderBy || '`created_at` DESC';
 
       const rows = await query<Rows>(
-        `SELECT * FROM \`${options.table}\` WHERE ${conditions.join(' AND ')} ORDER BY ${order} LIMIT ${limit} OFFSET ${offset}`,
+        `SELECT ${options.listColumns ?? '*'} FROM \`${options.table}\` WHERE ${conditions.join(' AND ')} ORDER BY ${order} LIMIT ${limit} OFFSET ${offset}`,
         params
       );
       res.json({ data: rows });
@@ -133,7 +156,7 @@ export function crudRouter(options: CrudOptions): Router {
         await logActivity({
           modul: options.auditModul,
           aksi: 'Tambah',
-          deskripsi: `Menambah data ${options.table} (${id})`,
+          deskripsi: `Menambah data ${options.table} (${id}): ${Object.keys(body).map((k) => `${k}=${ringkasNilai(body[k])}`).join('; ')}`,
           ref_id: id,
           userId: req.user?.id,
         });
@@ -154,6 +177,7 @@ export function crudRouter(options: CrudOptions): Router {
       if (options.hasUpdatedAt) {
         assignments.push('`updated_at` = NOW()');
       }
+      const lama = (await query<Rows>(`SELECT * FROM \`${options.table}\` WHERE id = ?`, [req.params.id]))[0];
       params.push(req.params.id);
 
       const result = await execute(
@@ -166,7 +190,7 @@ export function crudRouter(options: CrudOptions): Router {
         await logActivity({
           modul: options.auditModul,
           aksi: 'Ubah',
-          deskripsi: `Mengubah data ${options.table} (${req.params.id})`,
+          deskripsi: deskripsiUbah(options.table, req.params.id, lama, body),
           ref_id: req.params.id,
           userId: req.user?.id,
         });
@@ -180,6 +204,7 @@ export function crudRouter(options: CrudOptions): Router {
     requireAuth,
     ...(writableRoles ? [requireRole(...writableRoles)] : []),
     asyncHandler(async (req, res) => {
+      const lama = (await query<Rows>(`SELECT * FROM \`${options.table}\` WHERE id = ?`, [req.params.id]))[0];
       const result = await execute(`DELETE FROM \`${options.table}\` WHERE id = ?`, [req.params.id]);
       if (!result.affectedRows) throw notFound('Data tidak ditemukan');
 
@@ -187,7 +212,7 @@ export function crudRouter(options: CrudOptions): Router {
         await logActivity({
           modul: options.auditModul,
           aksi: 'Hapus',
-          deskripsi: `Menghapus data ${options.table} (${req.params.id})`,
+          deskripsi: deskripsiHapus(options.table, req.params.id, lama),
           ref_id: req.params.id,
           userId: req.user?.id,
         });

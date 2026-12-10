@@ -88,7 +88,8 @@ export const requireRole =
   (...roles: Role[]): RequestHandler =>
   (req, _res, next) => {
     if (!req.user) return next(new HttpError(401, 'Login diperlukan', 'UNAUTHORIZED'));
-    if (!roles.includes(req.user.role)) return next(forbidden());
+    // super_admin boleh semua rute berperan (termasuk CRUD). Peran lain hanya sesuai daftar.
+    if (req.user.role !== 'super_admin' && !roles.includes(req.user.role)) return next(forbidden());
     next();
   };
 

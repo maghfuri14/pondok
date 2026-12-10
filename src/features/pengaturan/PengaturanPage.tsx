@@ -549,14 +549,14 @@ export const PengaturanPage: React.FC = () => {
     }
 
     setConfirmState({
-      title: 'Hapus Akun User',
-      message: `Apakah Anda yakin ingin menghapus akun user "${user.nama}" (${user.username})?`,
-      confirmLabel: 'Hapus',
+      title: 'Nonaktifkan Akun User',
+      message: `Nonaktifkan akun user "${user.nama}" (${user.username})? Akun tidak bisa login, dan riwayat aktivitasnya tetap tersimpan.`,
+      confirmLabel: 'Nonaktifkan',
       variant: 'danger',
       onConfirm: () => {
         pengaturanService.deleteUser(user.id);
         loadAllData();
-        showToast(`User "${user.nama}" telah dihapus.`);
+        showToast(`User "${user.nama}" telah dinonaktifkan.`);
         setConfirmState(null);
       },
     });
@@ -1881,11 +1881,11 @@ export const PengaturanPage: React.FC = () => {
                               title={
                                 isSelf
                                   ? 'Tidak dapat menghapus akun sendiri'
-                                  : 'Hapus User'
+                                  : 'Nonaktifkan User'
                               }
                             >
                               <Trash2 className="w-3.5 h-3.5" />
-                              <span>Hapus</span>
+                              <span>Nonaktifkan</span>
                             </button>
                           </div>
                         </td>

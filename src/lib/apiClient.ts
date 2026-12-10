@@ -30,7 +30,10 @@ function pesanRamah(status: number, pesanServer?: string): string {
 
 const env = (import.meta as ImportMeta & { env?: Record<string, string> }).env || {};
 
-export const API_MODE: ApiMode = (env.VITE_API_MODE as ApiMode) || 'local';
+// Produksi SELALU memakai API: data keuangan tidak pernah disimpan di browser.
+// Mode lokal hanya untuk dev/demo (VITE_API_MODE=local).
+const PRODUKSI = (import.meta as ImportMeta & { env?: { PROD?: boolean } }).env?.PROD === true;
+export const API_MODE: ApiMode = PRODUKSI ? 'api' : ((env.VITE_API_MODE as ApiMode) || 'local');
 export const isApiMode = (): boolean => API_MODE === 'api';
 
 // Kosong = same-origin (/api lewat reverse proxy). Mode dev mengisi ini lewat .env.
@@ -130,3 +133,7 @@ export async function apiLogout(): Promise<void> {
   await apiRequest('/api/auth/logout', { method: 'POST' });
   setCsrfToken(undefined);
 }
+
+/** Error untuk aksi tulis yang hanya tersedia lewat server (mode API). */
+export const lokalDilarang = (aksi: string): Error =>
+  new Error(`${aksi} hanya tersedia dengan server (mode API). Mode lokal hanya untuk tampilan demo.`);

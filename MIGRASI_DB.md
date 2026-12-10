@@ -429,6 +429,18 @@ ALTER TABLE iuran_pembayaran ADD COLUMN IF NOT EXISTS alasan_batal TEXT NULL;
 ALTER TABLE iuran_pembayaran ADD COLUMN IF NOT EXISTS sumber_modul ENUM('syahriyah','kilatan') NULL;
 ALTER TABLE iuran_pembayaran ADD COLUMN IF NOT EXISTS sumber_ref_id VARCHAR(36) NULL;
 ALTER TABLE buku_kas ADD COLUMN IF NOT EXISTS pembalik_dari_id VARCHAR(36) NULL UNIQUE;
+-- 20. Tutup buku per tahun. Tahun tanpa baris dianggap terbuka.
+CREATE TABLE IF NOT EXISTS tutup_buku (
+  tahun        SMALLINT PRIMARY KEY,
+  status       ENUM('Tutup','Buka') NOT NULL DEFAULT 'Tutup',
+  ditutup_at   DATETIME NULL,
+  ditutup_oleh VARCHAR(36) NULL,
+  dibuka_at    DATETIME NULL,
+  dibuka_oleh  VARCHAR(36) NULL,
+  alasan_buka  TEXT NULL,
+  FOREIGN KEY (ditutup_oleh) REFERENCES users(id) ON DELETE SET NULL,
+  FOREIGN KEY (dibuka_oleh) REFERENCES users(id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 ALTER TABLE buku_kas ADD COLUMN IF NOT EXISTS bukti MEDIUMTEXT NULL;
 ```
 

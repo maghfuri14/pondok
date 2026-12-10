@@ -1,7 +1,7 @@
 import { storage } from './storage';
 import { hanyaSuperAdmin } from './authz';
 import { readJsonStrict } from './core';
-import { apiRequest, isApiMode } from './apiClient';
+import { apiRequest, isApiMode, lokalDilarang } from './apiClient';
 import { syncFromApi } from './apiCache';
 import { syahriyahService, getTarifSyahriyah } from './syahriyahService';
 import { santriService } from './santriService';
@@ -114,64 +114,13 @@ export const waiverService = {
       throw new Error('Nominal keringanan kustom harus lebih dari 0');
     }
 
-    if (isApiMode()) {
-      await apiRequest('/api/keringanan/syahriyah', {
-        method: 'POST',
-        body: JSON.stringify({ ...input, nominal_per_bulan: nominalKustom }),
-      });
-      await syncFromApi();
-      return { ...input, nominal_per_bulan: nominalKustom, id: '', snapshot: {}, created_at: '' };
-    }
-
-    const list = bacaLokal();
-    if (tumpangTindih(list, input.santri_id, input.tahun, input.bulan_mulai, input.bulan_selesai)) {
-      throw new Error('Rentang bulan tersebut sudah memiliki keringanan');
-    }
-
-    const santri = await santriService.getSantriById(input.santri_id).catch(() => null);
-    if (!santri) throw new Error('Data santri tidak ditemukan');
-    const kategori = santri.kategori;
-
-    const snapshot: Record<string, number> = {};
-    const tarifList: number[] = [];
-    for (let bulan = input.bulan_mulai; bulan <= input.bulan_selesai; bulan += 1) {
-      tarifList.push(await getTarifSyahriyah(kategori, input.tahun, bulan));
-    }
-    const tarifTerkecil = Math.min(...tarifList);
-    if (input.jenis === 'kustom' && nominalKustom > tarifTerkecil) {
-      throw new Error(
-        `Nominal keringanan (Rp ${nominalKustom.toLocaleString('id-ID')}) tidak boleh melebihi tarif yang berlaku (Rp ${tarifTerkecil.toLocaleString('id-ID')})`
-      );
-    }
-
-    for (let bulan = input.bulan_mulai; bulan <= input.bulan_selesai; bulan += 1) {
-      const tarif = await getTarifSyahriyah(kategori, input.tahun, bulan);
-      const potongan = hitungPotongan(input.jenis, nominalKustom, tarif);
-      snapshot[String(bulan)] = tarif;
-      await syahriyahService.setNominalTagihan(
-        input.santri_id,
-        input.tahun,
-        bulan,
-        Math.max(0, tarif - potongan)
-      );
-    }
-
-    const waiver: SyahriyahWaiver = {
-      ...input,
-      nominal_per_bulan: nominalKustom,
-      id: `w_${Date.now()}`,
-      snapshot,
-      created_at: new Date().toISOString(),
-    };
-    tulisLokal([waiver, ...list]);
-
-    activityLogService.catat({
-      modul: 'Syahriyah',
-      aksi: 'Ubah',
-      deskripsi: `${labelKeringanan(waiver)} ${santri.nama} bulan ${input.bulan_mulai}–${input.bulan_selesai}/${input.tahun}`,
-      ref_id: input.santri_id,
+    if (!isApiMode()) throw lokalDilarang('Membuat keringanan');
+    await apiRequest('/api/keringanan/syahriyah', {
+      method: 'POST',
+      body: JSON.stringify({ ...input, nominal_per_bulan: nominalKustom }),
     });
-    return waiver;
+    await syncFromApi();
+    return { ...input, nominal_per_bulan: nominalKustom, id: '', snapshot: {}, created_at: '' };
   },
 
   /**
@@ -181,43 +130,12 @@ export const waiverService = {
    * tanpa menyentuh nominal/status bulan sebelumnya.
    */
   async hapus(id: string, dariBulan?: number): Promise<void> {
-    if (!isApiMode()) hanyaSuperAdmin('mencabut keringanan');
-    if (isApiMode()) {
-      await apiRequest(`/api/keringanan/${id}`, {
-        method: 'DELETE',
-        body: JSON.stringify({ dariBulan }),
-      });
-      await syncFromApi();
-      return;
-    }
-
-    const list = bacaLokal();
-    const waiver = list.find((w) => w.id === id);
-    if (!waiver) throw new Error('Data keringanan tidak ditemukan');
-    const santri = await santriService.getSantriById(waiver.santri_id).catch(() => null);
-    const mulai = Number(waiver.bulan_mulai);
-    const selesai = Number(waiver.bulan_selesai);
-    const baruSelesai = (dariBulan ?? mulai) - 1;
-
-    if (baruSelesai < mulai) {
-      // Keringanan belum mencapai bulan ini → batal total.
-      tulisLokal(list.filter((w) => w.id !== id));
-    } else if (baruSelesai < selesai) {
-      // Potong periode: bulan setelah pembatalan kembali ke tarif penuh
-      // (matrix recalc memasukkannya); bulan lunas sebelumnya tetap terikat
-      // keringanan — matrix fix (guard di getSyahriyahMatrix) jaga statusnya.
-      tulisLokal(list.map((w) => (w.id === id ? { ...w, bulan_selesai: baruSelesai } : w)));
-    } else {
-      // Periode sudah berakhir sebelum pembatalan → hapus record tanpa
-      // reset nominalkBulan sebelumnya (harga mati tetap keringanan).
-      tulisLokal(list.filter((w) => w.id !== id));
-    }
-
-    activityLogService.catat({
-      modul: 'Syahriyah',
-      aksi: 'Hapus',
-      deskripsi: `Mencabut ${labelKeringanan(waiver)} ${santri?.nama || waiver.santri_id} (${waiver.tahun})`,
-      ref_id: waiver.santri_id,
+    if (!isApiMode()) throw lokalDilarang('Mencabut keringanan');
+    await apiRequest(`/api/keringanan/${id}`, {
+      method: 'DELETE',
+      body: JSON.stringify({ dariBulan }),
     });
+    await syncFromApi();
+    return;
   },
 };

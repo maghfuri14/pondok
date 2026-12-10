@@ -22,7 +22,7 @@ const FILTER_OPTIONS: FilterOption[] = [
   {
     key: 'status',
     title: 'Status',
-    options: ['Baru', 'Diterima', 'Ditolak', 'Menjadi Santri'],
+    options: ['Baru', 'Diterima', 'Ditolak'],
   },
 ];
 

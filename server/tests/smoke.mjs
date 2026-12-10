@@ -17,7 +17,7 @@ const DB = {
 };
 
 const tahun = new Date().getFullYear();
-const tanggal = `${tahun}-01-10`;
+const tanggal = new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Jakarta' });
 const sql = await mysql.createConnection(DB);
 
 async function api(path, { method = 'GET', token, csrf, body } = {}) {
@@ -110,7 +110,7 @@ async function main() {
   await sql.execute(
     `INSERT INTO pengaturan (kunci, nilai, updated_at) VALUES ('tarif', ?, NOW())
      ON DUPLICATE KEY UPDATE nilai = VALUES(nilai)`,
-    [JSON.stringify({ syahriyah_mukim: 300000, syahriyah_nduduk: 200000, event_kilatan: 0, syahriyah_kilatan: 0, periode_mulai: `${tahun}-01` })]
+    [JSON.stringify({ syahriyah_mukim: 300000, syahriyah_nduduk: 200000, event_kilatan: 100000, syahriyah_kilatan: 0, periode_mulai: `${tahun}-01` })]
   );
   await sql.execute("DELETE FROM master_iuran WHERE id IN ('mi-smoke', 'mi-smoke-off')");
   await sql.execute(
@@ -378,6 +378,46 @@ async function main() {
     method: 'PUT', token: admin.token, csrf: admin.csrf, body: { nominal: 1 },
   });
   assert.equal(ubahPembalik.status, 403, `entri pembalik tidak boleh diubah: ${pembalikS1.id} → ${JSON.stringify(ubahPembalik.payload)}`);
+  const buktiSvg = await api('/api/master/kas', {
+    method: 'POST', token: admin.token, csrf: admin.csrf,
+    body: { tanggal, jenis: 'Pemasukan', kategori_nama: 'Donasi Uji', nominal: 2000, bukti: 'data:image/svg+xml;base64,PHN2Zz4=' },
+  });
+  assert.equal(buktiSvg.status, 400, 'bukti SVG harus ditolak');
+  const buktiPng = await api('/api/master/kas', {
+    method: 'POST', token: admin.token, csrf: admin.csrf,
+    body: { tanggal, jenis: 'Pemasukan', kategori_nama: 'Donasi Uji', nominal: 2000, bukti: 'data:image/png;base64,iVBORw0KGgo=' },
+  });
+  assert.equal(buktiPng.status, 201, `bukti PNG harus lolos: ${JSON.stringify(buktiPng.payload)}`);
+  const daftarKas = await api('/api/master/kas?limit=500', { token: admin.token });
+  const itemBukti = daftarKas.payload.data.find((k) => k.id === buktiPng.payload.data.id);
+  assert.ok(itemBukti, 'entri bukti ada di daftar');
+  assert.equal(itemBukti.bukti, undefined, 'daftar kas tidak boleh membawa base64 bukti');
+  assert.equal(Number(itemBukti.punya_bukti), 1, 'daftar memberi tanda punya_bukti');
+  const detailBukti = await api(`/api/master/kas/${buktiPng.payload.data.id}`, { token: admin.token });
+  assert.ok(String(detailBukti.payload.data.bukti).startsWith('data:image/png'), 'detail kas membawa bukti');
+  console.log('✓ bukti: SVG ditolak; daftar tanpa base64; detail membawa bukti');
+  // Admin biasa boleh hapus kas manual; jejaknya tercatat di log.
+  const hapusAdmin = await api(`/api/master/kas/${kasUndo.payload.data.id}`, {
+    method: 'DELETE', token: adminDua.token, csrf: adminDua.csrf,
+  });
+  assert.equal(hapusAdmin.status, 204, `admin harus bisa hapus kas manual: ${JSON.stringify(hapusAdmin.payload)}`);
+  const [logHapus] = await sql.query("SELECT deskripsi FROM activity_log WHERE ref_id = ? AND aksi = 'Hapus'", [kasUndo.payload.data.id]);
+  assert.ok(logHapus.length === 1 && String(logHapus[0].deskripsi).includes('Rp1.000'), 'log hapus memuat isi entri');
+  // Kas dari pembayaran tetap tidak bisa dihapus, oleh siapa pun.
+  const [kasPembayaran] = await sql.query("SELECT id FROM buku_kas WHERE sumber_modul = 'syahriyah' LIMIT 1");
+  const hapusKasPembayaran = await api(`/api/master/kas/${kasPembayaran[0].id}`, {
+    method: 'DELETE', token: admin.token, csrf: admin.csrf,
+  });
+  assert.equal(hapusKasPembayaran.status, 403, 'kas hasil pembayaran tidak boleh dihapus langsung');
+  console.log('✓ hapus kas: admin boleh (kas manual) dengan log isi entri; kas pembayaran tetap terkunci');
+  // Kas pembayaran dan pembalik tidak boleh berubah lewat jalur apa pun (termasuk rename kategori).
+  const renameSistem = await api('/api/master/kategori-kas/pemasukan/Syahriyah', {
+    method: 'PUT', token: admin.token, csrf: admin.csrf, body: { nama: 'Syahriyah Baru' },
+  });
+  assert.equal(renameSistem.status, 400, 'kategori sistem tidak boleh diganti namanya');
+  const [kasSyah] = await sql.query("SELECT COUNT(*) AS n FROM buku_kas WHERE sumber_modul = 'syahriyah' AND kategori_nama = 'Syahriyah'");
+  assert.ok(Number(kasSyah[0].n) > 0, 'kas syahriyah tetap berkategori Syahriyah');
+  console.log('✓ kategori sistem dan kas pembayaran tidak bisa diubah lewat rename kategori');
   console.log('✓ T2: kas manual divalidasi; entri pembalik dilindungi');
 
   // 12. S2: rekonsiliasi harus bersih setelah semua operasi di atas
@@ -394,6 +434,376 @@ async function main() {
   const rekPulih = await api('/api/laporan/rekonsiliasi', { token: admin.token });
   assert.equal(rekPulih.payload.data.ok, true, 'setelah dipulihkan, rekonsiliasi kembali bersih');
   console.log('✓ S2 negatif: kerusakan matriks terdeteksi dan kembali bersih');
+
+  // 13. Aturan hapus (kesepakatan 2026-11)
+  // 13a. santri dengan keringanan tidak boleh dihapus walau belum pernah bayar
+  await seedSantri('smoke-s7', 'SMOKE007');
+  const kr7 = await api('/api/keringanan/syahriyah', {
+    method: 'POST', token: admin.token, csrf: admin.csrf,
+    body: { santri_id: 'smoke-s7', tahun, bulan_mulai: 1, bulan_selesai: 1, jenis: 'kustom', nominal_per_bulan: 50000 },
+  });
+  assert.equal(kr7.status, 201, `keringanan smoke-s7 gagal: ${JSON.stringify(kr7.payload)}`);
+  const hapusS7 = await api('/api/master/santri/smoke-s7', { method: 'DELETE', token: admin.token, csrf: admin.csrf });
+  assert.equal(hapusS7.status, 409, 'santri ber-keringanan tidak boleh dihapus');
+  console.log('✓ hapus santri: ditolak bila ada keringanan');
+
+  // 13b. pendaftar Diterima dikonversi → data pendaftaran hilang, santri ada, jejak di log
+  await sql.execute(
+    `INSERT INTO pendaftaran (id, nama_calon, nama_wali, no_hp_santri, no_hp_wali, kategori, status, tanggal_pendaftaran, created_at)
+     VALUES ('pdf-smoke-1', 'Calon Uji', 'Wali Uji', '0811', '0812', 'Mukim', 'Diterima', ?, NOW())`, [tanggal]
+  );
+  const konversi = await api('/api/master/pendaftaran/pdf-smoke-1/konversi', {
+    method: 'POST', token: admin.token, csrf: admin.csrf, body: { nis: 'SMOKE-PDF-1', tanggal_masuk: tanggal },
+  });
+  assert.equal(konversi.status, 201, `konversi gagal: ${JSON.stringify(konversi.payload)}`);
+  const [pdfSisa] = await sql.query("SELECT COUNT(*) AS n FROM pendaftaran WHERE id = 'pdf-smoke-1'");
+  assert.equal(Number(pdfSisa[0].n), 0, 'data pendaftaran harus hilang setelah konversi');
+  const [santriBaru] = await sql.query("SELECT COUNT(*) AS n FROM santri WHERE nis = 'SMOKE-PDF-1'");
+  assert.equal(Number(santriBaru[0].n), 1, 'santri baru harus ada');
+  const [logKonv] = await sql.query("SELECT COUNT(*) AS n FROM activity_log WHERE ref_id = ? AND deskripsi LIKE '%data pendaftaran dihapus%'", [konversi.payload.data.santri_id]);
+  assert.equal(Number(logKonv[0].n), 1, 'jejak konversi harus ada di log');
+  console.log('✓ konversi pendaftar: data pendaftaran dihapus, santri dibuat, jejak di log');
+
+  // 13c. program iuran: ditolak bila sudah ada pembayaran; tanpa pembayaran boleh dihapus
+  await sql.execute(
+    `INSERT INTO master_iuran (id, nama, nominal_default, jenis_periode, status, created_at, updated_at)
+     VALUES ('mst-smoke-1', 'Iuran Uji Bayar', 10000, 'sekali', 'Aktif', NOW(), NOW()),
+            ('mst-smoke-2', 'Iuran Uji Kosong', 10000, 'sekali', 'Aktif', NOW(), NOW())`
+  );
+  const bayarIuran = await api('/api/pembayaran/iuran', {
+    method: 'POST', token: admin.token, csrf: admin.csrf,
+    body: { iuran_id: 'mst-smoke-1', nama_pembayar: 'Umum Uji', tanggal_bayar: tanggal, nominal: 10000, metode: 'Tunai', tipe_pembayar: 'umum' },
+  });
+  assert.equal(bayarIuran.status, 201, `bayar iuran gagal: ${JSON.stringify(bayarIuran.payload)}`);
+  const hapusIuranBayar = await api('/api/master/master-iuran/mst-smoke-1', { method: 'DELETE', token: admin.token, csrf: admin.csrf });
+  assert.equal(hapusIuranBayar.status, 409, 'program iuran yang sudah dibayar tidak boleh dihapus');
+  const hapusIuranKosong = await api('/api/master/master-iuran/mst-smoke-2', { method: 'DELETE', token: admin.token, csrf: admin.csrf });
+  assert.equal(hapusIuranKosong.status, 204, 'program iuran tanpa pembayaran boleh dihapus');
+  console.log('✓ hapus program iuran: ditolak bila sudah ada pembayaran, diizinkan bila belum');
+
+  // 13d. user: dinonaktifkan (bukan dihapus), sesi langsung dicabut, tidak bisa dipakai lagi
+  const [userDua] = await sql.query("SELECT id FROM users WHERE username = 'smokeadmin2'");
+  const [adminSelf] = await sql.query("SELECT id FROM users WHERE username = 'smokeadmin'");
+  const nonaktifkanSelf = await api(`/api/master/users/${adminSelf[0].id}`, { method: 'DELETE', token: admin.token, csrf: admin.csrf });
+  assert.equal(nonaktifkanSelf.status, 400, 'akun sendiri tidak boleh dinonaktifkan');
+  const nonaktifkan = await api(`/api/master/users/${userDua[0].id}`, { method: 'DELETE', token: admin.token, csrf: admin.csrf });
+  assert.equal(nonaktifkan.status, 204);
+  const [userSisa] = await sql.query("SELECT status FROM users WHERE username = 'smokeadmin2'");
+  assert.equal(userSisa[0].status, 'Nonaktif', 'user harus tetap ada dengan status Nonaktif');
+  const sesiLama = await api('/api/auth/me', { token: adminDua.token });
+  assert.equal(sesiLama.status, 401, 'sesi user nonaktif harus langsung tidak berlaku');
+  console.log('✓ hapus user: dinonaktifkan, sesi dicabut, akun sendiri ditolak');
+
+  // 14. Tutup buku per tahun + tanggal pembayaran otomatis
+  // Entri kas tahun lalu hanya bisa ada lewat data lama (tanggal tidak bisa diatur dari API).
+  await sql.execute("INSERT INTO buku_kas (id, tanggal, jenis, kategori_nama, nominal, created_at) VALUES ('kas-tua-2025', '2025-06-10', 'Pemasukan', 'Donasi Uji', 3000, NOW())");
+  const kasTua = { payload: { data: { id: 'kas-tua-2025' } } };
+  const kasTanggalLampau = await api('/api/master/kas', {
+    method: 'POST', token: admin.token, csrf: admin.csrf,
+    body: { tanggal: '2025-06-10', jenis: 'Pemasukan', kategori_nama: 'Donasi Uji', nominal: 3000 },
+  });
+  assert.equal(kasTanggalLampau.status, 400, 'kas dengan tanggal lampau harus ditolak');
+  const tutupIni = await api(`/api/master/tutup-buku/${tahun}/tutup`, { method: 'POST', token: admin.token, csrf: admin.csrf });
+  assert.equal(tutupIni.status, 400, 'tahun berjalan tidak boleh ditutup');
+  const tutup = await api('/api/master/tutup-buku/2025/tutup', { method: 'POST', token: admin.token, csrf: admin.csrf });
+  assert.equal(tutup.status, 200, `tutup 2025 gagal: ${JSON.stringify(tutup.payload)}`);
+  const tutupLagi = await api('/api/master/tutup-buku/2025/tutup', { method: 'POST', token: admin.token, csrf: admin.csrf });
+  assert.equal(tutupLagi.status, 409);
+  const kasDiTutup = await api('/api/master/kas', {
+    method: 'POST', token: admin.token, csrf: admin.csrf,
+    body: { tanggal: '2025-06-11', jenis: 'Pemasukan', kategori_nama: 'Donasi Uji', nominal: 1000 },
+  });
+  assert.equal(kasDiTutup.status, 400, 'kas dengan tanggal lampau (tahun tertutup) tidak boleh ditambah');
+  const kasUbahTutup = await api(`/api/master/kas/${kasTua.payload.data.id}`, {
+    method: 'PUT', token: admin.token, csrf: admin.csrf, body: { nominal: 4000 },
+  });
+  assert.equal(kasUbahTutup.status, 409, 'kas di tahun tertutup tidak boleh diubah');
+  const kasHapusTutup = await api(`/api/master/kas/${kasTua.payload.data.id}`, { method: 'DELETE', token: admin.token, csrf: admin.csrf });
+  assert.equal(kasHapusTutup.status, 409, 'kas di tahun tertutup tidak boleh dihapus');
+  const krTutup = await api('/api/keringanan/syahriyah', {
+    method: 'POST', token: admin.token, csrf: admin.csrf,
+    body: { santri_id: 'smoke-s6', tahun: 2025, bulan_mulai: 1, bulan_selesai: 1, jenis: 'kustom', nominal_per_bulan: 1000 },
+  });
+  assert.equal(krTutup.status, 409, 'keringanan di tahun tertutup tidak boleh dibuat');
+  const bayarTanggalLain = await api('/api/pembayaran/syahriyah', {
+    method: 'POST', token: admin.token, csrf: admin.csrf,
+    body: { santri_id: 'smoke-s6', items: [{ tahun, bulan: 2, nominal: 1000, jenis: 'Penuh' }], tanggal_bayar: '2020-01-01', metode: 'Tunai' },
+  });
+  assert.equal(bayarTanggalLain.status, 400, 'tanggal bayar selain hari ini harus ditolak');
+  const bukaTanpaAlasan = await api('/api/master/tutup-buku/2025/buka', { method: 'POST', token: admin.token, csrf: admin.csrf, body: {} });
+  assert.equal(bukaTanpaAlasan.status, 400);
+  const buka = await api('/api/master/tutup-buku/2025/buka', {
+    method: 'POST', token: admin.token, csrf: admin.csrf, body: { alasan: 'Koreksi laporan' },
+  });
+  assert.equal(buka.status, 200, `buka gagal: ${JSON.stringify(buka.payload)}`);
+  const kasBuka = await api(`/api/master/kas/${kasTua.payload.data.id}`, {
+    method: 'PUT', token: admin.token, csrf: admin.csrf, body: { nominal: 3500 },
+  });
+  assert.equal(kasBuka.status, 200, 'setelah dibuka kembali, kas 2025 boleh diubah');
+  const kasUbahTanggal = await api(`/api/master/kas/${kasTua.payload.data.id}`, {
+    method: 'PUT', token: admin.token, csrf: admin.csrf, body: { tanggal },
+  });
+  assert.equal(kasUbahTanggal.status, 400, 'tanggal kas tidak boleh diubah');
+  console.log('✓ tanggal kas: lampau ditolak; tanggal tidak bisa diubah');
+  // Undo penghapusan dalam 24 jam boleh memulihkan entri dengan tanggal aslinya;
+  // entri baru dengan tanggal lampau tetap ditolak.
+  await sql.execute("INSERT INTO buku_kas (id, tanggal, jenis, kategori_nama, nominal, created_at) VALUES ('kas-pulih-uji', '2026-01-02', 'Pemasukan', 'Donasi Uji', 1500, NOW())");
+  const hapusPulih = await api('/api/master/kas/kas-pulih-uji', { method: 'DELETE', token: admin.token, csrf: admin.csrf });
+  assert.equal(hapusPulih.status, 204, 'entri 2026 yang terbuka boleh dihapus');
+  const pulih = await api('/api/master/kas', {
+    method: 'POST', token: admin.token, csrf: admin.csrf,
+    body: { id: 'kas-pulih-uji', tanggal: '2026-01-02', jenis: 'Pemasukan', kategori_nama: 'Donasi Uji', nominal: 1500 },
+  });
+  assert.equal(pulih.status, 201, `undo penghapusan harus memulihkan entri: ${JSON.stringify(pulih.payload)}`);
+  const lampauBaru = await api('/api/master/kas', {
+    method: 'POST', token: admin.token, csrf: admin.csrf,
+    body: { id: 'kas-baru-uji', tanggal: '2026-01-02', jenis: 'Pemasukan', kategori_nama: 'Donasi Uji', nominal: 1500 },
+  });
+  assert.equal(lampauBaru.status, 400, 'entri baru dengan tanggal lampau harus ditolak');
+  console.log('✓ tanggal kas: lampau ditolak; tanggal tidak bisa diubah; undo penghapusan boleh memulihkan');
+  console.log('✓ tutup buku: tahun tertutup terkunci; buka kembali wajib alasan; tanggal bayar otomatis');
+
+  // 15. Waktu entri sama persis dengan waktu di log; edit tidak mengubah waktu asal
+  const [kasWaktu] = await sql.query("SELECT k.created_at AS dibuat, l.waktu AS dicatat FROM buku_kas k JOIN activity_log l ON l.ref_id = k.id AND l.modul = 'Kas' AND l.aksi = 'Tambah' WHERE k.id = ?", [kasManual.payload.data.id]);
+  assert.equal(kasWaktu.length, 1, 'log tambah kas harus ada');
+  assert.equal(new Date(kasWaktu[0].dibuat).getTime(), new Date(kasWaktu[0].dicatat).getTime(), 'waktu kas harus sama dengan log');
+  const [kasSebelumEdit] = await sql.query('SELECT created_at, tanggal FROM buku_kas WHERE id = ?', [kasManual.payload.data.id]);
+  await api(`/api/master/kas/${kasManual.payload.data.id}`, { method: 'PUT', token: admin.token, csrf: admin.csrf, body: { keterangan: 'diedit' } });
+  const [kasSesudahEdit] = await sql.query('SELECT created_at, tanggal FROM buku_kas WHERE id = ?', [kasManual.payload.data.id]);
+  assert.equal(new Date(kasSesudahEdit[0].created_at).getTime(), new Date(kasSebelumEdit[0].created_at).getTime(), 'edit tidak boleh mengubah waktu asal');
+  const [trxWaktu] = await sql.query(`SELECT t.created_at AS dibuat, l.waktu AS dicatat FROM transaksi_syahriyah t JOIN activity_log l ON l.ref_id = t.id AND l.aksi = 'Pembayaran' WHERE t.santri_id = 'smoke-s6' LIMIT 1`);
+  assert.equal(new Date(trxWaktu[0].dibuat).getTime(), new Date(trxWaktu[0].dicatat).getTime(), 'waktu pembayaran harus sama dengan log');
+  const [kasTrxWaktu] = await sql.query(`SELECT k.created_at AS dibuat, l.waktu AS dicatat FROM buku_kas k JOIN transaksi_syahriyah t ON t.kas_id = k.id JOIN activity_log l ON l.ref_id = t.id AND l.aksi = 'Pembayaran' WHERE t.santri_id = 'smoke-s6' LIMIT 1`);
+  assert.equal(new Date(kasTrxWaktu[0].dibuat).getTime(), new Date(kasTrxWaktu[0].dicatat).getTime(), 'waktu kas pembayaran harus sama dengan log');
+  const [pembalikWaktu] = await sql.query('SELECT created_at, (SELECT dibatalkan_at FROM transaksi_syahriyah WHERE id = ?) AS batal FROM buku_kas WHERE pembalik_dari_id IS NOT NULL LIMIT 1', [pertama.id]);
+  if (pembalikWaktu.length) assert.equal(new Date(pembalikWaktu[0].created_at).getTime(), new Date(pembalikWaktu[0].batal).getTime(), 'waktu pembalik harus sama dengan waktu pembatalan');
+  console.log('✓ waktu: entri, pembayaran, dan pembalik sama dengan log; edit tidak mengubah waktu asal');
+
+  // 16. Iuran: santri boleh mencicil sampai lunas; periode bulanan terpisah; pembayar umum hanya peringatan
+  await sql.execute(
+    `INSERT INTO master_iuran (id, nama, nominal_default, jenis_periode, status, created_at, updated_at)
+     VALUES ('mst-smoke-3', 'Iuran Cicil Uji', 20000, 'sekali', 'Aktif', NOW(), NOW()),
+            ('mst-smoke-4', 'Iuran Bulanan Uji', 20000, 'bulanan', 'Aktif', NOW(), NOW())`
+  );
+  const iuranBayar = (body) => api('/api/pembayaran/iuran', {
+    method: 'POST', token: admin.token, csrf: admin.csrf, body: { metode: 'Tunai', tanggal_bayar: tanggal, ...body },
+  });
+  const c1 = await iuranBayar({ iuran_id: 'mst-smoke-3', tipe_pembayar: 'santri', santri_id: 'smoke-s7', nama_pembayar: 'Santri Cicil', nominal: 15000 });
+  assert.equal(c1.status, 201, `cicilan pertama harus lolos: ${JSON.stringify(c1.payload)}`);
+  const c2 = await iuranBayar({ iuran_id: 'mst-smoke-3', tipe_pembayar: 'santri', santri_id: 'smoke-s7', nama_pembayar: 'Santri Cicil', nominal: 10000 });
+  assert.equal(c2.status, 409, 'cicilan melebihi sisa harus ditolak');
+  const c3 = await iuranBayar({ iuran_id: 'mst-smoke-3', tipe_pembayar: 'santri', santri_id: 'smoke-s7', nama_pembayar: 'Santri Cicil', nominal: 5000 });
+  assert.equal(c3.status, 201, 'pelunasan sisa harus lolos');
+  const c4 = await iuranBayar({ iuran_id: 'mst-smoke-3', tipe_pembayar: 'santri', santri_id: 'smoke-s7', nama_pembayar: 'Santri Cicil', nominal: 1 });
+  assert.equal(c4.status, 409, 'setelah lunas, pembayaran tambahan harus ditolak');
+  const b1 = await iuranBayar({ iuran_id: 'mst-smoke-4', tipe_pembayar: 'santri', santri_id: 'smoke-s7', nama_pembayar: 'Santri Bulanan', nominal: 20000, periode_bulan: '2026-03' });
+  assert.equal(b1.status, 201, 'periode bulanan Maret harus lolos');
+  const b2 = await iuranBayar({ iuran_id: 'mst-smoke-4', tipe_pembayar: 'santri', santri_id: 'smoke-s7', nama_pembayar: 'Santri Bulanan', nominal: 20000, periode_bulan: '2026-04' });
+  assert.equal(b2.status, 201, 'periode bulanan April terpisah dari Maret');
+  const b3 = await iuranBayar({ iuran_id: 'mst-smoke-4', tipe_pembayar: 'santri', santri_id: 'smoke-s7', nama_pembayar: 'Santri Bulanan', nominal: 1000, periode_bulan: '2026-03' });
+  assert.equal(b3.status, 409, 'Maret sudah lunas, tidak boleh ditambah');
+  const u1 = await iuranBayar({ iuran_id: 'mst-smoke-3', tipe_pembayar: 'umum', nama_pembayar: 'Donatur Uji', nominal: 1000 });
+  assert.equal(u1.status, 201);
+  assert.equal(u1.payload.data.peringatan, null, 'pembayaran umum pertama tanpa peringatan');
+  const u2 = await iuranBayar({ iuran_id: 'mst-smoke-3', tipe_pembayar: 'umum', nama_pembayar: 'Donatur Uji', nominal: 1000 });
+  assert.equal(u2.status, 201, 'pembayar umum tetap diterima (hanya peringatan)');
+  assert.ok(String(u2.payload.data.peringatan).includes('Donatur Uji'), 'pembayar umum kedua mendapat peringatan');
+  console.log('✓ iuran: cicil sampai lunas; periode bulanan terpisah; pembayar umum hanya peringatan');
+
+  // 17. Akses pemilik: bukti kas boleh dibaca; riwayat aktivitas tidak
+  const pemilikBuat = await api('/api/master/users', {
+    method: 'POST', token: admin.token, csrf: admin.csrf,
+    body: { nama: 'Smoke Pemilik', username: 'smokepemilik', password: 'smoke12345', role: 'pemilik' },
+  });
+  assert.equal(pemilikBuat.status, 201, `buat pemilik gagal: ${JSON.stringify(pemilikBuat.payload)}`);
+  const pemilik = await login('smokepemilik', 'smoke12345');
+  const kasPemilik = await api('/api/master/kas?limit=5', { token: pemilik.token });
+  assert.equal(kasPemilik.status, 200, 'pemilik boleh membaca kas');
+  const aktivitasPemilik = await api('/api/aktivitas', { token: pemilik.token });
+  assert.equal(aktivitasPemilik.status, 403, 'pemilik tidak boleh membaca riwayat aktivitas');
+  const printPemilik = await api('/api/print-log', { token: pemilik.token });
+  assert.equal(printPemilik.status, 403, 'pemilik tidak boleh mencetak riwayat aktivitas');
+  const adminTiga = await api('/api/master/users', {
+    method: 'POST', token: admin.token, csrf: admin.csrf,
+    body: { nama: 'Smoke Admin Tiga', username: 'smokeadmin3', password: 'smoke12345', role: 'admin' },
+  });
+  assert.equal(adminTiga.status, 201, `buat admin gagal: ${JSON.stringify(adminTiga.payload)}`);
+  const adminAktif = await login('smokeadmin3', 'smoke12345');
+  const aktivitasAdmin = await api('/api/aktivitas', { token: adminAktif.token });
+  assert.equal(aktivitasAdmin.status, 200, 'admin boleh membaca riwayat aktivitas');
+  console.log('✓ akses pemilik: kas terbaca; riwayat aktivitas ditolak (403)');
+
+  // 18. Audit detail: perubahan CRUD mencatat nilai lama dan baru
+  const ubahIuran = await api('/api/master/master-iuran/mst-smoke-3', {
+    method: 'PUT', token: admin.token, csrf: admin.csrf, body: { nama: 'Iuran Cicil Uji Baru' },
+  });
+  assert.equal(ubahIuran.status, 200, `ubah master iuran gagal: ${JSON.stringify(ubahIuran.payload)}`);
+  const [logUbahIuran] = await sql.query("SELECT deskripsi FROM activity_log WHERE ref_id = 'mst-smoke-3' AND aksi = 'Ubah' ORDER BY waktu DESC LIMIT 1");
+  assert.ok(String(logUbahIuran[0].deskripsi).includes('nama: Iuran Cicil Uji → Iuran Cicil Uji Baru'), `log harus memuat nilai lama dan baru: ${logUbahIuran[0].deskripsi}`);
+  console.log('✓ audit detail: perubahan CRUD mencatat nilai lama → baru');
+
+  // 19. Cakupan tes pengganti tes logika lokal (langkah 2)
+  // 19a. pembatalan iuran: transaksi ditandai, kas dibalik
+  const batalIuran = await api(`/api/pembayaran/iuran/${bayarIuran.payload.data.id}/batalkan`, {
+    method: 'POST', token: admin.token, csrf: admin.csrf, body: { alasan: 'Salah program' },
+  });
+  assert.equal(batalIuran.status, 200, `batal iuran gagal: ${JSON.stringify(batalIuran.payload)}`);
+  const [iuranBatal] = await sql.query('SELECT status FROM iuran_pembayaran WHERE id = ?', [bayarIuran.payload.data.id]);
+  assert.equal(iuranBatal[0].status, 'Dibatalkan');
+  const [pembalikIuran] = await sql.query('SELECT COUNT(*) AS n FROM buku_kas WHERE pembalik_dari_id = (SELECT kas_id FROM iuran_pembayaran WHERE id = ?)', [bayarIuran.payload.data.id]);
+  assert.equal(Number(pembalikIuran[0].n), 1, 'kas iuran harus dibalik tepat satu kali');
+  console.log('✓ batal iuran: transaksi Dibatalkan, kas dibalik');
+
+  // 19b. pembatalan yang id-nya tidak ada → 404
+  const batalTidakAda = await api('/api/pembayaran/syahriyah/trx_tidak_ada/batalkan', {
+    method: 'POST', token: admin.token, csrf: admin.csrf, body: { alasan: 'Uji tidak ada' },
+  });
+  assert.equal(batalTidakAda.status, 404, 'pembatalan id tidak ada harus 404');
+
+  // 19c. pembatalan sebagian: status kembali Sebagian
+  await seedSantri('smoke-s8', 'SMOKE008');
+  const parsialA = await api('/api/pembayaran/syahriyah', {
+    method: 'POST', token: admin.token, csrf: admin.csrf,
+    body: { santri_id: 'smoke-s8', items: [{ tahun, bulan: 2, nominal: 100000, jenis: 'Sebagian' }], tanggal_bayar: tanggal, metode: 'Tunai' },
+  });
+  assert.equal(parsialA.status, 201);
+  const parsialB = await api('/api/pembayaran/syahriyah', {
+    method: 'POST', token: admin.token, csrf: admin.csrf,
+    body: { santri_id: 'smoke-s8', items: [{ tahun, bulan: 2, nominal: 200000, jenis: 'Penuh' }], tanggal_bayar: tanggal, metode: 'Tunai' },
+  });
+  assert.equal(parsialB.status, 201);
+  const batalB = await api(`/api/pembayaran/syahriyah/${parsialB.payload.data.id}/batalkan`, {
+    method: 'POST', token: admin.token, csrf: admin.csrf, body: { alasan: 'Koreksi nominal' },
+  });
+  assert.equal(batalB.status, 200);
+  const [matS8] = await sql.query("SELECT total_dibayar, status FROM syahriyah_bulan WHERE santri_id = 'smoke-s8' AND bulan = 2");
+  assert.equal(Number(matS8[0].total_dibayar), 100000, 'sisa setelah pembatalan parsial');
+  assert.equal(matS8[0].status, 'Sebagian', 'status harus kembali Sebagian');
+  console.log('✓ batal sebagian: total dan status dihitung ulang');
+
+  // 19d. keringanan kustom tidak boleh melebihi tarif
+  const kustomLebih = await api('/api/keringanan/syahriyah', {
+    method: 'POST', token: admin.token, csrf: admin.csrf,
+    body: { santri_id: 'smoke-s8', tahun, bulan_mulai: 3, bulan_selesai: 3, jenis: 'kustom', nominal_per_bulan: 999999 },
+  });
+  assert.equal(kustomLebih.status, 400, 'keringanan kustom melebihi tarif harus ditolak');
+  console.log('✓ keringanan kustom: melebihi tarif ditolak');
+  // 19e. pembatalan kilatan: transaksi ditandai, matriks event dan kas dibalik
+  const kilatanBayar = await api('/api/pembayaran/kilatan', {
+    method: 'POST', token: admin.token, csrf: admin.csrf,
+    body: { santri_id: 'smoke-s8', items: [{ tahun, event: 'Romadhon', nominal: 100000, jenis: 'Penuh' }], tanggal_bayar: tanggal, metode: 'Tunai' },
+  });
+  assert.equal(kilatanBayar.status, 201, `bayar kilatan gagal: ${JSON.stringify(kilatanBayar.payload)}`);
+  const batalKilatan = await api(`/api/pembayaran/kilatan/${kilatanBayar.payload.data.id}/batalkan`, {
+    method: 'POST', token: admin.token, csrf: admin.csrf, body: { alasan: 'Uji batal kilatan' },
+  });
+  assert.equal(batalKilatan.status, 200, `batal kilatan gagal: ${JSON.stringify(batalKilatan.payload)}`);
+  const [matKilatan] = await sql.query("SELECT total_dibayar FROM kilatan_bulan WHERE santri_id = 'smoke-s8' AND event = 'Romadhon'");
+  assert.equal(Number(matKilatan[0].total_dibayar), 0, 'matriks kilatan kembali nol');
+  const [trxKilatan] = await sql.query('SELECT status FROM transaksi_kilatan WHERE id = ?', [kilatanBayar.payload.data.id]);
+  assert.equal(trxKilatan[0].status, 'Dibatalkan');
+  console.log('✓ batal kilatan: matriks kembali, transaksi Dibatalkan');
+  // 19f. backup tidak memuat sesi login (hanya admin/super admin yang boleh)
+  const backup = await api('/api/backup', { token: admin.token });
+  assert.equal(backup.status, 200, `backup gagal: ${JSON.stringify(backup.payload)}`);
+  assert.ok(!JSON.stringify(backup.payload).includes('"sessions"'), 'backup tidak boleh memuat sesi login');
+  const backupPemilik = await api('/api/backup', { token: pemilik.token });
+  assert.equal(backupPemilik.status, 403, 'pemilik tidak boleh backup');
+  console.log('✓ backup: tanpa sesi login; pemilik ditolak');
+
+  // 20. Penutup celah tes lokal (langkah 2)
+  // 20a. rekap kilatan per event konsisten dengan matriks
+  const rekapKilatan = await api(`/api/laporan/kilatan?tahun=${tahun}`, { token: admin.token });
+  assert.equal(rekapKilatan.status, 200, 'laporan kilatan harus terbaca');
+  const [matKilatanTotal] = await sql.query('SELECT COALESCE(SUM(total_dibayar),0) AS total FROM kilatan_bulan WHERE tahun = ?', [tahun]);
+  assert.equal(Number(rekapKilatan.payload.summary.total_dibayar), Number(matKilatanTotal[0].total), 'rekap kilatan = total matriks');
+  console.log('✓ rekap kilatan: konsisten dengan matriks');
+
+  // 20b. nominal iuran 0 dan pecahan ditolak
+  const iuranNol = await iuranBayar({ iuran_id: 'mst-smoke-3', tipe_pembayar: 'umum', nama_pembayar: 'Nol Uji', nominal: 0 });
+  assert.equal(iuranNol.status, 400, 'nominal 0 harus ditolak');
+  const iuranPecahan = await iuranBayar({ iuran_id: 'mst-smoke-3', tipe_pembayar: 'umum', nama_pembayar: 'Pecahan Uji', nominal: 1500.5 });
+  assert.equal(iuranPecahan.status, 400, 'nominal pecahan harus ditolak');
+  console.log('✓ iuran: nominal 0 dan pecahan ditolak');
+
+  // 20c. keringanan setengah: tagihan turun separuh tarif
+  await seedSantri('smoke-s9', 'SMOKE009');
+  const setengah = await api('/api/keringanan/syahriyah', {
+    method: 'POST', token: admin.token, csrf: admin.csrf,
+    body: { santri_id: 'smoke-s9', tahun, bulan_mulai: 1, bulan_selesai: 1, jenis: 'setengah' },
+  });
+  assert.equal(setengah.status, 201, `keringanan setengah gagal: ${JSON.stringify(setengah.payload)}`);
+  const [matSetengah] = await sql.query("SELECT nominal_tagihan FROM syahriyah_bulan WHERE santri_id = 'smoke-s9' AND bulan = 1");
+  assert.equal(Number(matSetengah[0].nominal_tagihan), 150000, 'keringanan setengah: tagihan 300rb menjadi 150rb');
+  console.log('✓ keringanan setengah: tagihan turun separuh');
+
+  // 20d. atomik: entri kas hilang → pembatalan gagal penuh (transaksi tetap Aktif, matriks tidak berubah)
+  const bayarRusak = await api('/api/pembayaran/syahriyah', {
+    method: 'POST', token: admin.token, csrf: admin.csrf,
+    body: { santri_id: 'smoke-s9', items: [{ tahun, bulan: 2, nominal: 50000, jenis: 'Sebagian' }], tanggal_bayar: tanggal, metode: 'Tunai' },
+  });
+  assert.equal(bayarRusak.status, 201);
+  const [kasRusak] = await sql.query('SELECT kas_id FROM transaksi_syahriyah WHERE id = ?', [bayarRusak.payload.data.id]);
+  await sql.execute('DELETE FROM buku_kas WHERE id = ?', [kasRusak[0].kas_id]);
+  const batalRusak = await api(`/api/pembayaran/syahriyah/${bayarRusak.payload.data.id}/batalkan`, {
+    method: 'POST', token: admin.token, csrf: admin.csrf, body: { alasan: 'Uji kas hilang' },
+  });
+  assert.equal(batalRusak.status, 400, 'pembatalan tanpa entri kas harus gagal');
+  const [trxRusak] = await sql.query('SELECT status FROM transaksi_syahriyah WHERE id = ?', [bayarRusak.payload.data.id]);
+  assert.equal(trxRusak[0].status, 'Aktif', 'gagal harus rollback: transaksi tetap Aktif');
+  const [matRusak] = await sql.query("SELECT total_dibayar FROM syahriyah_bulan WHERE santri_id = 'smoke-s9' AND bulan = 2");
+  assert.equal(Number(matRusak[0].total_dibayar), 50000, 'gagal harus rollback: matriks tidak berubah');
+  console.log('✓ atomik: pembatalan gagal penuh bila entri kas hilang');
+
+  // 20e. profil lembaga tersimpan
+  const profil = await api('/api/master/pengaturan/profil', {
+    method: 'PUT', token: admin.token, csrf: admin.csrf, body: { nilai: { nama: 'Pondok Uji', alamat: 'Kediri' } },
+  });
+  assert.equal(profil.status, 200, `simpan profil gagal: ${JSON.stringify(profil.payload)}`);
+  const [profilRow] = await sql.query("SELECT nilai FROM pengaturan WHERE kunci = 'profil'");
+  assert.ok(JSON.stringify(profilRow[0].nilai).includes('Pondok Uji'), 'profil harus tersimpan');
+  console.log('✓ profil lembaga tersimpan');
+
+  // 20f. restore backup: data kembali; data tidak lengkap ditolak tanpa mengubah apa pun
+  const rekSebelumRestore = await api('/api/laporan/rekonsiliasi', { token: admin.token });
+  const backupPenuh = await api('/api/backup', { token: admin.token });
+  const jumlahSantriSebelum = (await api('/api/master/santri?limit=500', { token: admin.token })).payload.data.length;
+  const restoreTanpaKonfirmasi = await api('/api/restore', { method: 'POST', token: admin.token, csrf: admin.csrf, body: { data: backupPenuh.payload.data } });
+  assert.equal(restoreTanpaKonfirmasi.status, 400, 'restore tanpa konfirmasi harus ditolak');
+  const restoreRusak = await api('/api/restore', { method: 'POST', token: admin.token, csrf: admin.csrf, body: { konfirmasi: true, data: { bukan: 'backup' } } });
+  assert.ok(restoreRusak.status >= 400, 'data backup tidak valid harus ditolak');
+  const jumlahSantriSesudahRusak = (await api('/api/master/santri?limit=500', { token: admin.token })).payload.data.length;
+  assert.equal(jumlahSantriSesudahRusak, jumlahSantriSebelum, 'restore yang ditolak tidak boleh mengubah data');
+  const restoreValid = await api('/api/restore', { method: 'POST', token: admin.token, csrf: admin.csrf, body: { konfirmasi: true, data: backupPenuh.payload.data } });
+  assert.ok(restoreValid.status === 200 || restoreValid.status === 204, `restore valid gagal: ${JSON.stringify(restoreValid.payload)}`);
+  const rekPasca = await api('/api/laporan/rekonsiliasi', { token: admin.token });
+  // Keadaan sebelum restore sudah berisi kerusakan yang disengaja (20d); restore harus mengembalikan keadaan yang sama persis.
+  assert.deepEqual(rekPasca.payload.data.ringkas, rekSebelumRestore.payload.data.ringkas, 'ringkasan rekonsiliasi harus sama sebelum dan sesudah restore');
+  assert.equal(rekPasca.payload.data.masalah.length, rekSebelumRestore.payload.data.masalah.length, 'jumlah masalah harus sama sebelum dan sesudah restore');
+  console.log('✓ restore: tanpa konfirmasi/data rusak ditolak; restore valid menjaga rekonsiliasi');
+
+  // 21. Pembatalan induk ikut membatalkan iuran tambahan di menu Iuran (merge 2026-12)
+  await sql.execute("INSERT INTO master_iuran (id, nama, nominal_default, jenis_periode, status, created_at, updated_at) VALUES ('it-batal', 'Uji Batal Induk', 5000, 'sekali', 'Aktif', NOW(), NOW())");
+  const rekSebelumBatal = await api('/api/laporan/rekonsiliasi', { token: admin.token });
+  await seedSantri('smoke-s10', 'SMOKE010');
+  const induk = await api('/api/pembayaran/syahriyah', {
+    method: 'POST', token: admin.token, csrf: admin.csrf,
+    body: { santri_id: 'smoke-s10', items: [{ tahun, bulan: 1, nominal: 100000, jenis: 'Penuh' }], tanggal_bayar: tanggal, metode: 'Tunai',
+      iuran_tambahan: [{ id: 'it-batal', nama: 'Uji Batal Induk', nominal: 5000 }] },
+  });
+  assert.equal(induk.status, 201, `induk dengan iuran tambahan gagal: ${JSON.stringify(induk.payload)}`);
+  const [menuAktif] = await sql.query("SELECT COUNT(*) AS n FROM iuran_pembayaran WHERE keterangan LIKE ? AND status = 'Aktif'", [`Via Syahriyah (${induk.payload.data.nomor_kuitansi})%`]);
+  assert.equal(Number(menuAktif[0].n), 1, 'iuran tambahan tercatat Aktif di menu Iuran');
+  const batalInduk2 = await api(`/api/pembayaran/syahriyah/${induk.payload.data.id}/batalkan`, {
+    method: 'POST', token: admin.token, csrf: admin.csrf, body: { alasan: 'Uji batal induk iuran' },
+  });
+  assert.equal(batalInduk2.status, 200);
+  const [menuBatal2] = await sql.query("SELECT COUNT(*) AS n FROM iuran_pembayaran WHERE keterangan LIKE ? AND status = 'Dibatalkan'", [`Via Syahriyah (${induk.payload.data.nomor_kuitansi})%`]);
+  assert.equal(Number(menuBatal2[0].n), 1, 'pembatalan induk harus membatalkan iuran tambahan di menu Iuran');
+  const rekBatal = await api('/api/laporan/rekonsiliasi', { token: admin.token });
+  // Kerusakan yang disengaja (20d) tetap ada; langkah ini tidak boleh menambah masalah baru.
+  assert.equal(rekBatal.payload.data.masalah.length, rekSebelumBatal.payload.data.masalah.length, 'batal induk tidak boleh menambah masalah rekonsiliasi');
+  console.log('✓ batal induk: iuran tambahan di menu Iuran ikut dibatalkan; rekonsiliasi bersih');
 
   console.log('\nSMOKE TEST LULUS');
 }

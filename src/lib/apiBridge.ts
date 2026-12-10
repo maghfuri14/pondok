@@ -1,3 +1,4 @@
+import { showToast } from '../components/ui/Toast';
 import { storage } from './storage';
 import { apiRequest, isApiMode, setCsrfToken } from './apiClient';
 import { syncFromApi } from './apiCache';
@@ -252,6 +253,7 @@ export async function installApiBridge(): Promise<void> {
   patchService(iuranPembayaranService, {
     async catatPembayaran(input: IuranInput) {
       const result = await post('/api/pembayaran/iuran', input);
+      if (result.data.peringatan) showToast(String(result.data.peringatan), 'error');
       await syncFromApi();
       return localByIdOrThrow<IuranRecord>('al_hidayah_iuran_pembayaran', result.data.id);
     },

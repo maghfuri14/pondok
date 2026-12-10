@@ -7,6 +7,7 @@ import { asyncHandler, badRequest, conflict, notFound } from '../errors';
 import { newId } from '../id';
 import { pastikanBarisSyahriyah, tarifUntukPeriode } from '../matriks';
 import { ADMIN_ROLES } from '../roles';
+import { cekTahunTertutup } from '../tutupBuku';
 import { bulanTahunWibHariIni, statusDari } from '../keuangan';
 import {
   isBulanDapatDibayar,
@@ -109,6 +110,7 @@ keringananRoutes.post(
     }
     const keterangan = typeof req.body?.keterangan === 'string' ? req.body.keterangan.trim() : '';
     if (!Number.isInteger(tahun) || tahun < 2000) throw badRequest('Tahun tidak valid');
+    await cekTahunTertutup(null, tahun);
     if (
       !Number.isInteger(bulanMulai) || !Number.isInteger(bulanSelesai) ||
       bulanMulai < 1 || bulanSelesai > 12 || bulanMulai > bulanSelesai
@@ -261,6 +263,7 @@ keringananRoutes.delete(
       const mulai = Number(waiver.bulan_mulai);
       const selesai = Number(waiver.bulan_selesai);
       const tahun = Number(waiver.tahun);
+      await cekTahunTertutup(null, tahun);
       const cut = bulanPencabutan(req.body?.dariBulan, tahun);
       if (cut > selesai) {
         throw conflict('Keringanan sudah berakhir sebelum bulan pencabutan; tidak ada bulan yang bisa dicabut');

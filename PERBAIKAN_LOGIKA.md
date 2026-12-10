@@ -194,6 +194,40 @@ Keputusan pemilik sistem: pembatalan memakai entri pembalik, kelebihan bayar dit
 - **Rekonsiliasi.** `GET /api/laporan/rekonsiliasi` memeriksa setiap transaksi terhadap kasnya, pembalik untuk transaksi batal, entri kas yatim, dan total matriks terhadap item transaksi aktif. Mengembalikan `ok` dan daftar masalah. Hanya membaca.
 - **Migrasi.** Urutan `ALTER` keringanan diperbaiki (sebelumnya instalasi baru gagal). Kolom pembatalan ditambahkan dengan `IF NOT EXISTS`.
 
+- **Entri pembayaran terkunci untuk semua role (keputusan 2026-11).** Entri kas syahriyah, kilatan, dan iuran tidak bisa diedit atau dihapus, termasuk oleh super admin. Koreksi dilakukan dengan pembatalan (alasan wajib, log, atomik, entri pembalik) lalu input ulang. Entri pembalik juga terkunci.
+- **Rename kategori kas.** Kategori sistem (Syahriyah, Kilatan, Iuran, Pembalikan) tidak bisa diganti namanya. Rename hanya menyentuh entri manual, dalam satu transaksi.
+
+- **Tutup buku per tahun (keputusan 2026-11).** Super admin menutup tahun yang sudah lewat. Tahun tertutup tidak bisa ditambah, diedit, atau dibatalkan (pembayaran, kas, keringanan). Buka kembali hanya super admin dengan alasan, tercatat di log.
+- **Tanggal otomatis.** Tanggal pembayaran dan entri kas manual selalu hari ini (WIB) dan tidak bisa diubah. Pengecualian: undo penghapusan kas dalam 24 jam boleh memulihkan entri dengan tanggal aslinya.
+
+- **Waktu sama dengan log.** Entri pembayaran, kas, dan pembalik memakai satu waktu (`@waktu_tx`/waktu kas) yang sama persis dengan waktu di log pembuatannya. Edit tidak mengubah tanggal atau waktu asal; perubahan dicatat di log dengan waktunya sendiri.
+
+- **Iuran berulang (keputusan 2026-11).** Pembayaran iuran santri boleh dicicil sampai total untuk program dan periode yang sama mencapai nominal standar. Kelebihan ditolak (409). Periode bulanan dan tahunan dihitung terpisah. Pembayar umum tidak diblokir; sistem hanya memberi peringatan bila nama yang sama sudah tercatat untuk periode itu. Pengecekan dilakukan dalam transaksi dengan kunci baris program.
+
+- **Akses pemilik (keputusan 2026-11).** Pemilik boleh membaca kas beserta bukti. Riwayat aktivitas (`/api/aktivitas` dan `/api/print-log`) hanya untuk super admin dan admin; sebelumnya rute ini bisa dibaca pemilik lewat API walaupun menunya disembunyikan.
+
+- **Audit detail (keputusan 2026-11).** Setiap perubahan CRUD generik mencatat `field: lama → baru`; hapus menyimpan isi entri sebelum dihapus; tambah mencatat isi entri. Nilai panjang seperti bukti dipotong 200 karakter. Kata sandi tidak pernah masuk log.
+
+- **Mode lokal dikunci di produksi (keputusan 2026-11, tahap 1).** Build produksi selalu memakai mode API; `VITE_API_MODE=local` diabaikan. Mode lokal hanya untuk dev dan demo. Tahap 2 (menghapus layanan lokal dan mengganti demo dengan data seed di server) belum dikerjakan.
+
+- **Seed demo lewat API (tahap 2, langkah 1).** `server/scripts/seed-demo.mjs --ya-demo` mengisi santri, tarif, program iuran, dan pembayaran contoh lewat API server, sehingga semua aturan keuangan ikut berlaku. Flag `--ya-demo` wajib agar tidak terjalankan tanpa sengaja. Hasil uji dari database kosong: rekonsiliasi bersih.
+
+- **Pemetaan tes lokal ke tes server (tahap 2, langkah 2).**
+  - Pembatalan syahriyah, kilatan, dan iuran (termasuk parsial, id tidak ada, dan hanya super admin): `smoke.mjs` bagian 3, 19a–19e.
+  - Batas sisa, cicilan, dan periode iuran: `smoke.mjs` bagian 13c dan 16.
+  - Potongan keringanan dan batas tarif kustom: `smoke.mjs` bagian keringanan dan 19d.
+  - Atomik dan konkurensi: `konkurensi.ts`.
+  - Backup tanpa sesi dan tanpa hash kata sandi: `smoke.mjs` bagian 19f.
+  - Rekap kilatan (agregat per event): `smoke.mjs` bagian 20a. Rekap per santri tetap dihitung di klien; agregat server sudah konsisten dengan matriks.
+  - Nominal 0 dan pecahan pada iuran: `smoke.mjs` bagian 20b. Potongan setengah keringanan: 20c.
+  - Rollback penuh saat entri kas hilang: `smoke.mjs` bagian 20d.
+  - Profil lembaga: `smoke.mjs` bagian 20e. Restore backup (tanpa konfirmasi, data rusak, dan restore valid): `smoke.mjs` bagian 20f.
+  - **Bug yang ditemukan dan diperbaiki:** restore backup gagal karena tanggal ISO dari backup tidak diterima kolom `DATE` MySQL. Sekarang nilai dinormalkan sebelum ditulis (`normalisasiNilaiBackup`).
+
+- **Tes lokal yang digantikan dihapus (tahap 3, bagian 1).** `pembatalanPembayaran.test.ts`, `iuranPembayaran.test.ts`, dan `authz.test.ts` (15 kasus) dihapus karena perilakunya sudah diuji di `smoke.mjs` dan `konkurensi.ts`. Unit test frontend sekarang 65 dari 65.
+
+- **Cabang tulis lokal dihapus (tahap 3, bagian 2).** Metode tulis keuangan di `syahriyahService`, `kilatanService`, dan `iuranPembayaranService` sekarang hanya melempar error `lokalDilarang` (mode lokal tidak bisa menyimpan transaksi; gunakan server). `waiverService.create` dan `hapus` hanya jalan lewat API. Di produksi tidak ada perubahan perilaku, karena `apiBridge` sudah menimpa metode-metode ini. Fungsi pembantu lokal yang tidak terpakai masih ada dan bisa dibersihkan kemudian.
+
 Verifikasi: `server/tests/smoke.mjs` (end-to-end ke MariaDB 10.11, database kosong) dan `server/tests/konkurensi.ts` (uji deterministik; pola lama menghasilkan 200.000 untuk dua pembayaran 200.000, pola baru benar 20 dari 20 ronde).
 
 ## Verifikasi

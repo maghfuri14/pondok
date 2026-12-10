@@ -662,6 +662,8 @@ export const KilatanPaymentModal: React.FC<KilatanPaymentModalProps> = ({
                       <input
                         id="tanggalBayarKilatan"
                         type="date"
+                        disabled
+                        title="Tanggal pembayaran otomatis hari ini dan tidak dapat diubah"
                         value={tanggalBayar}
                         onChange={(e) => setTanggalBayar(e.target.value)}
                         className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg outline-none focus:border-[#059669]"

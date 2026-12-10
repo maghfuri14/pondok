@@ -773,6 +773,8 @@ const IuranListPage: React.FC = () => {
                       </label>
                       <input
                         type="date"
+                        disabled
+                        title="Tanggal pembayaran otomatis hari ini dan tidak dapat diubah"
                         required
                         value={tanggalBayar}
                         onChange={(e) => setTanggalBayar(e.target.value)}

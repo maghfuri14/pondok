@@ -16,6 +16,7 @@ import {
   tanggalWibHariIni,
 } from '../keuangan';
 import { ADMIN_ROLES, WRITE_ROLES } from '../roles';
+import { cekTahunTertutup, tahunDari, tanggalBayarServer } from '../tutupBuku';
 import {
   isAfterKeluar,
   isBeforeEntryEvent,
@@ -174,7 +175,7 @@ async function catatIuranTambahanKeMenuIuran(
     await conn.execute(
       `INSERT INTO iuran_pembayaran
        (id, iuran_id, tipe_pembayar, santri_id, nama_pembayar, periode_bulan, periode_tahun, nominal, tanggal_bayar, metode, keterangan, kas_id, sumber_modul, sumber_ref_id, created_at, created_by)
-       VALUES (?, ?, 'santri', ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, NOW(), ?)`,
+       VALUES (?, ?, 'santri', ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, @waktu_tx, ?)`,
       [
         rowId,
         item.id,
@@ -216,7 +217,7 @@ pembayaranRoutes.post(
   requireRole(...WRITE_ROLES),
   asyncHandler(async (req, res) => {
     const santriId = requireText(req.body?.santri_id, 'Santri');
-    const tanggalBayar = requireDate(req.body?.tanggal_bayar, 'Tanggal bayar');
+    const tanggalBayar = tanggalBayarServer(req.body?.tanggal_bayar);
     const metode = requireOneOf(req.body?.metode ?? 'Tunai', METODE, 'Metode');
     const keterangan = typeof req.body?.keterangan === 'string' ? req.body.keterangan.trim() : '';
     const tambahan = parseIuranTambahan(req.body?.iuran_tambahan);
@@ -245,6 +246,7 @@ pembayaranRoutes.post(
     }
 
     const result = await withTransaction(async (conn) => {
+      await conn.execute('SET @waktu_tx = NOW()');
       const santri = await loadSantri(conn, santriId);
       if (santri.kategori === 'Kilatan') {
         throw badRequest('Santri kategori Kilatan tidak dikenakan syahriyah bulanan');
@@ -262,6 +264,7 @@ pembayaranRoutes.post(
       }
 
       const tambahanV = await verifikasiIuranTambahan(conn, tambahan, 'Syahriyah');
+      await cekTahunTertutup(conn, tahunDari(tanggalBayar));
       const nomorKuitansi = await nextNomorKuitansi(conn, tahunDariTanggal(tanggalBayar));
       const id = newId('trx_s');
       const total = totalItems(items) + totalItems(tambahanV);
@@ -270,7 +273,7 @@ pembayaranRoutes.post(
       await conn.execute(
         `INSERT INTO transaksi_syahriyah
          (id, nomor_kuitansi, kas_id, santri_id, santri_nama, santri_nis, tanggal_bayar, metode, keterangan, iuran_tambahan, items, total_pembayaran, created_at, created_by)
-         VALUES (?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW(), ?)`,
+         VALUES (?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, @waktu_tx, ?)`,
         [
           id,
           nomorKuitansi,
@@ -303,7 +306,7 @@ pembayaranRoutes.post(
       const kasId = newId('k');
       await conn.execute(
         `INSERT INTO buku_kas (id, tanggal, jenis, kategori_nama, nominal, keterangan, sumber_modul, sumber_ref_id, created_at, created_by)
-         VALUES (?, ?, 'Pemasukan', 'Syahriyah', ?, ?, 'syahriyah', ?, NOW(), ?)`,
+         VALUES (?, ?, 'Pemasukan', 'Syahriyah', ?, ?, 'syahriyah', ?, @waktu_tx, ?)`,
         [kasId, tanggalBayar, total, keterangan || null, id, req.user?.id ?? null]
       );
       await conn.execute('UPDATE transaksi_syahriyah SET kas_id = ? WHERE id = ?', [kasId, id]);
@@ -330,6 +333,7 @@ pembayaranRoutes.post(
           deskripsi: `Pembayaran syahriyah ${santri.nama} (${nomorKuitansi}) Rp${total.toLocaleString('id-ID')}`,
           ref_id: id,
           userId: req.user?.id,
+          waktuTx: true,
         },
         conn
       );
@@ -349,7 +353,7 @@ pembayaranRoutes.post(
   requireRole(...WRITE_ROLES),
   asyncHandler(async (req, res) => {
     const santriId = requireText(req.body?.santri_id, 'Santri');
-    const tanggalBayar = requireDate(req.body?.tanggal_bayar, 'Tanggal bayar');
+    const tanggalBayar = tanggalBayarServer(req.body?.tanggal_bayar);
     const metode = requireOneOf(req.body?.metode ?? 'Tunai', METODE, 'Metode');
     const keterangan = typeof req.body?.keterangan === 'string' ? req.body.keterangan.trim() : '';
     const tambahan = parseIuranTambahan(req.body?.iuran_tambahan);
@@ -376,6 +380,7 @@ pembayaranRoutes.post(
     }
 
     const result = await withTransaction(async (conn) => {
+      await conn.execute('SET @waktu_tx = NOW()');
       const santri = await loadSantri(conn, santriId);
       const periods = await loadPeriods(conn, santriId);
 
@@ -395,6 +400,7 @@ pembayaranRoutes.post(
       }
 
       const tambahanV = await verifikasiIuranTambahan(conn, tambahan, 'Kilatan');
+      await cekTahunTertutup(conn, tahunDari(tanggalBayar));
       const nomorKuitansi = await nextNomorKuitansi(conn, tahunDariTanggal(tanggalBayar));
       const id = newId('trx_k');
       const total = totalItems(items) + totalItems(tambahanV);
@@ -403,7 +409,7 @@ pembayaranRoutes.post(
       await conn.execute(
         `INSERT INTO transaksi_kilatan
          (id, nomor_kuitansi, kas_id, santri_id, santri_nama, santri_nis, tanggal_bayar, metode, keterangan, iuran_tambahan, items, total_pembayaran, created_at, created_by)
-         VALUES (?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW(), ?)`,
+         VALUES (?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, @waktu_tx, ?)`,
         [
           id,
           nomorKuitansi,
@@ -436,7 +442,7 @@ pembayaranRoutes.post(
       const kasId = newId('k');
       await conn.execute(
         `INSERT INTO buku_kas (id, tanggal, jenis, kategori_nama, nominal, keterangan, sumber_modul, sumber_ref_id, created_at, created_by)
-         VALUES (?, ?, 'Pemasukan', 'Kilatan', ?, ?, 'kilatan', ?, NOW(), ?)`,
+         VALUES (?, ?, 'Pemasukan', 'Kilatan', ?, ?, 'kilatan', ?, @waktu_tx, ?)`,
         [kasId, tanggalBayar, total, keterangan || null, id, req.user?.id ?? null]
       );
       await conn.execute('UPDATE transaksi_kilatan SET kas_id = ? WHERE id = ?', [kasId, id]);
@@ -459,6 +465,7 @@ pembayaranRoutes.post(
           deskripsi: `Pembayaran kilatan ${santri.nama} (${nomorKuitansi}) Rp${total.toLocaleString('id-ID')}`,
           ref_id: id,
           userId: req.user?.id,
+          waktuTx: true,
         },
         conn
       );
@@ -479,7 +486,7 @@ pembayaranRoutes.post(
   asyncHandler(async (req, res) => {
     const iuranId = requireText(req.body?.iuran_id, 'Program iuran');
     const namaPembayar = requireText(req.body?.nama_pembayar, 'Nama pembayar');
-    const tanggalBayar = requireDate(req.body?.tanggal_bayar, 'Tanggal bayar');
+    const tanggalBayar = tanggalBayarServer(req.body?.tanggal_bayar);
     const nominal = requirePositiveInteger(req.body?.nominal, 'Nominal');
     const metode = requireOneOf(req.body?.metode ?? 'Tunai', METODE, 'Metode');
     const keterangan = typeof req.body?.keterangan === 'string' ? req.body.keterangan.trim() : '';
@@ -487,7 +494,9 @@ pembayaranRoutes.post(
     const santriId = tipePembayar === 'santri' ? requireText(req.body?.santri_id, 'Santri') : null;
 
     const result = await withTransaction(async (conn) => {
-      const master = await rowsFrom(conn, 'SELECT * FROM master_iuran WHERE id = ?', [iuranId]);
+      await conn.execute('SET @waktu_tx = NOW()');
+      // Kunci baris program: pembayaran iuran untuk program yang sama berjalan berurutan.
+      const master = await rowsFrom(conn, 'SELECT * FROM master_iuran WHERE id = ? FOR UPDATE', [iuranId]);
       if (!master[0]) throw notFound('Program iuran tidak ditemukan');
       if (master[0].status !== 'Aktif') throw badRequest('Program iuran tidak aktif');
 
@@ -503,18 +512,51 @@ pembayaranRoutes.post(
         if (!Number.isInteger(periodeTahun) || periodeTahun < 2000) throw badRequest('Periode tahun wajib diisi');
       }
 
+      // Santri: boleh mencicil sampai total periode mencapai nominal standar, tidak lebih.
+      // Pembayar umum: tidak punya ID, hanya diberi peringatan bila nama sudah tercatat.
+      let peringatan: string | null = null;
+      const periodeCocok = `COALESCE(periode_bulan, '') = COALESCE(?, '') AND COALESCE(periode_tahun, 0) = COALESCE(?, 0)`;
+      if (tipePembayar === 'santri') {
+        const sudah = await rowsFrom(
+          conn,
+          `SELECT COALESCE(SUM(nominal), 0) AS total FROM iuran_pembayaran
+           WHERE iuran_id = ? AND santri_id = ? AND status = 'Aktif' AND ${periodeCocok}`,
+          [iuranId, santriId, periodeBulan, periodeTahun]
+        );
+        const total = Number(sudah[0].total);
+        const standar = Number(master[0].nominal_default);
+        if (standar > 0 && total + nominal > standar) {
+          const sisa = Math.max(0, standar - total);
+          throw conflict(
+            sisa === 0
+              ? 'Iuran untuk periode ini sudah lunas'
+              : `Sisa iuran untuk periode ini Rp${sisa.toLocaleString('id-ID')}; pembayaran melebihi sisa`
+          );
+        }
+      } else {
+        const dobel = await rowsFrom(
+          conn,
+          `SELECT COUNT(*) AS jumlah FROM iuran_pembayaran
+           WHERE iuran_id = ? AND nama_pembayar = ? AND status = 'Aktif' AND ${periodeCocok}`,
+          [iuranId, namaPembayar, periodeBulan, periodeTahun]
+        );
+        const jumlah = Number(dobel[0].jumlah);
+        if (jumlah > 0) {
+          peringatan = `Pembayar "${namaPembayar}" sudah tercatat ${jumlah} kali untuk periode ini. Pastikan tidak ada pembayaran ganda.`;
+        }
+      }
       const id = newId('iur');
       await conn.execute(
         `INSERT INTO iuran_pembayaran
          (id, iuran_id, tipe_pembayar, santri_id, nama_pembayar, periode_bulan, periode_tahun, nominal, tanggal_bayar, metode, keterangan, kas_id, created_at, created_by)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NOW(), ?)`,
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, @waktu_tx, ?)`,
         [id, iuranId, tipePembayar, santriId, namaPembayar, periodeBulan, periodeTahun, nominal, tanggalBayar, metode, keterangan || null, req.user?.id ?? null]
       );
 
       const kasId = newId('k');
       await conn.execute(
         `INSERT INTO buku_kas (id, tanggal, jenis, kategori_nama, nominal, keterangan, sumber_modul, sumber_ref_id, created_at, created_by)
-         VALUES (?, ?, 'Pemasukan', 'Iuran', ?, ?, 'iuran', ?, NOW(), ?)`,
+         VALUES (?, ?, 'Pemasukan', 'Iuran', ?, ?, 'iuran', ?, @waktu_tx, ?)`,
         [kasId, tanggalBayar, nominal, keterangan || null, id, req.user?.id ?? null]
       );
       await conn.execute('UPDATE iuran_pembayaran SET kas_id = ? WHERE id = ?', [kasId, id]);
@@ -526,11 +568,12 @@ pembayaranRoutes.post(
           deskripsi: `Pembayaran iuran ${master[0].nama} — ${namaPembayar} Rp${nominal.toLocaleString('id-ID')}`,
           ref_id: id,
           userId: req.user?.id,
+          waktuTx: true,
         },
         conn
       );
 
-      return { id, total: nominal };
+      return { id, total: nominal, peringatan };
     });
 
     res.status(201).json({ data: result });
@@ -593,6 +636,7 @@ const batalkanHandler = asyncHandler(async (req: any, res: any) => {
     const userId = req.user?.id ?? null;
 
     await withTransaction(async (conn) => {
+      await conn.execute('SET @waktu_tx = NOW()');
       // Kunci baris transaksi: dua pembatalan bersamaan tidak bisa sama-sama lolos.
       const transaksi = await rowsFrom(conn, `SELECT * FROM \`${config.tabel}\` WHERE id = ? FOR UPDATE`, [id]);
       const record = transaksi[0];
@@ -603,6 +647,7 @@ const batalkanHandler = asyncHandler(async (req: any, res: any) => {
           `Pembayaran ini berasal dari ${String(record.sumber_modul)}; batalkan dari transaksi ${String(record.sumber_modul)} induknya`
         );
       }
+      await cekTahunTertutup(conn, tahunDari(record.tanggal_bayar as Date | string));
 
       if (config.matriks) {
         const items = parseItems(record.items);
@@ -619,12 +664,23 @@ const batalkanHandler = asyncHandler(async (req: any, res: any) => {
         }
       }
 
+      // Iuran tambahan yang dicatat ke menu Iuran ikut dibatalkan (kas-nya ada di transaksi induk).
+      if (modul === 'syahriyah' || modul === 'kilatan') {
+        const labelModul = modul === 'syahriyah' ? 'Syahriyah' : 'Kilatan';
+        await conn.execute(
+          `UPDATE iuran_pembayaran
+           SET status = 'Dibatalkan', dibatalkan_at = @waktu_tx, dibatalkan_oleh = ?, alasan_batal = ?
+           WHERE status = 'Aktif' AND kas_id IS NULL AND keterangan LIKE ?`,
+          [userId, alasan, `Via ${labelModul} (${String(record.nomor_kuitansi)})%`]
+        );
+      }
+
       // Entri kas asli dibiarkan; pembalik dicatat sebagai entri baru.
       await buatPembalikKas(conn, modul, id, alasan, userId, tanggalWibHariIni());
 
       const [result] = await conn.execute(
         `UPDATE \`${config.tabel}\`
-         SET status = 'Dibatalkan', dibatalkan_at = NOW(), dibatalkan_oleh = ?, alasan_batal = ?
+         SET status = 'Dibatalkan', dibatalkan_at = @waktu_tx, dibatalkan_oleh = ?, alasan_batal = ?
          WHERE id = ? AND status = 'Aktif'`,
         [userId, alasan, id]
       );
@@ -643,7 +699,7 @@ const batalkanHandler = asyncHandler(async (req: any, res: any) => {
         if (iuranTerkait.length) {
           await conn.execute(
             `UPDATE iuran_pembayaran
-             SET status = 'Dibatalkan', dibatalkan_at = NOW(), dibatalkan_oleh = ?, alasan_batal = ?
+             SET status = 'Dibatalkan', dibatalkan_at = @waktu_tx, dibatalkan_oleh = ?, alasan_batal = ?
              WHERE sumber_modul = ? AND sumber_ref_id = ? AND status = 'Aktif'`,
             [userId, alasan, modul, id]
           );
@@ -669,6 +725,7 @@ const batalkanHandler = asyncHandler(async (req: any, res: any) => {
           deskripsi: `Membatalkan pembayaran ${config.kategori} ${String(record.nama_pembayar || record.santri_nama || '')} (${String(record.nomor_kuitansi || id)}): ${alasan}`,
           ref_id: id,
           userId,
+          waktuTx: true,
         },
         conn
       );

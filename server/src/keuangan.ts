@@ -126,7 +126,7 @@ export async function buatPembalikKas(
   await conn.execute(
     `INSERT INTO buku_kas
        (id, tanggal, jenis, kategori_nama, nominal, keterangan, sumber_modul, sumber_ref_id, pembalik_dari_id, created_at, created_by)
-     VALUES (?, ?, 'Pengeluaran', 'Pembalikan', ?, ?, NULL, NULL, ?, NOW(), ?)`,
+     VALUES (?, ?, 'Pengeluaran', 'Pembalikan', ?, ?, NULL, NULL, ?, @waktu_tx, ?)`,
     [newId('kb'), tanggalWib, asli.nominal, `Pembalikan ${asli.kategori_nama}: ${alasan}`, asli.id, userId]
   );
 }
@@ -140,4 +140,13 @@ export function tanggalWibHariIni(): string {
 export function bulanTahunWibHariIni(): { tahun: number; bulan: number } {
   const [tahun, bulan] = tanggalWibHariIni().split('-').map(Number);
   return { tahun, bulan };
+}
+
+/** Tanggal entri kas/pembayaran harus hari ini (WIB). Kiriman lain ditolak. */
+export function pastikanTanggalHariIni(tanggal: unknown, label = 'Tanggal'): string {
+  const hariIni = tanggalWibHariIni();
+  if (tanggal !== hariIni) {
+    throw badRequest(`${label} otomatis hari ini (${hariIni}) dan tidak dapat diubah`);
+  }
+  return hariIni;
 }

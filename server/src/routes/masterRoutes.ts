@@ -9,6 +9,7 @@ import { potonganKeringanan, tarifUntukPeriode } from '../matriks';
 import { ADMIN_ROLES, WRITE_ROLES } from '../roles';
 import { requireDate, requireOneOf, requireText, isValidCalendarDate } from '../validation';
 import { kasRoutes } from './kasRoutes';
+import { tanggalWibHariIni } from '../keuangan';
 
 export const masterRoutes = Router();
 
@@ -59,6 +60,17 @@ masterRoutes.put(
 );
 
 /* ── Master iuran & iuran tambahan (CRUD generik) ── */
+// Hapus program iuran hanya jika belum pernah ada pembayaran; selain itu nonaktifkan.
+masterRoutes.delete('/master-iuran/:id', requireAuth, requireRole(...ADMIN_ROLES), asyncHandler(async (req, res) => {
+  const id = req.params.id;
+  const bayar = await query<Rows>('SELECT 1 AS ada FROM iuran_pembayaran WHERE iuran_id = ? LIMIT 1', [id]);
+  if (bayar[0]) throw conflict('Program iuran sudah memiliki pembayaran. Ubah statusnya menjadi Nonaktif.');
+  const hasil = await execute('DELETE FROM master_iuran WHERE id = ?', [id]);
+  if (!hasil.affectedRows) throw notFound('Program iuran tidak ditemukan');
+  await logActivity({ modul: 'Pengaturan', aksi: 'Hapus', deskripsi: `Menghapus program iuran ${id}`, ref_id: id, userId: req.user?.id });
+  res.status(204).end();
+}));
+
 masterRoutes.use(
   '/master-iuran',
   crudRouter({
@@ -113,12 +125,13 @@ santri.delete('/:id', requireAuth, requireRole(...WRITE_ROLES), asyncHandler(asy
     ),
     query<Rows>(
       `SELECT 'matriks' AS modul FROM syahriyah_bulan WHERE santri_id = ? AND total_dibayar > 0
-       UNION ALL SELECT 'matriks' FROM kilatan_bulan WHERE santri_id = ? AND total_dibayar > 0 LIMIT 1`,
-      [id, id]
+       UNION ALL SELECT 'matriks' FROM kilatan_bulan WHERE santri_id = ? AND total_dibayar > 0
+       UNION ALL SELECT 'keringanan' FROM keringanan_syahriyah WHERE santri_id = ? LIMIT 1`,
+      [id, id, id]
     ),
   ]);
   if (transaksi.length || matriks.length) {
-    throw conflict('Santri memiliki riwayat pembayaran sehingga tidak dapat dihapus. Ubah statusnya menjadi Tidak Aktif.');
+    throw conflict('Santri memiliki riwayat pembayaran atau keringanan sehingga tidak dapat dihapus. Ubah statusnya menjadi Tidak Aktif.');
   }
   await execute('DELETE FROM santri WHERE id = ?', [id]);
   await logActivity({ modul: 'Santri', aksi: 'Hapus', deskripsi: `Menghapus santri ${id}`, ref_id: id, userId: req.user?.id });
@@ -229,12 +242,10 @@ pendaftaran.post('/:id/konversi', requireAuth, requireRole(...WRITE_ROLES), asyn
        VALUES (?, ?, ?, ?, ?, ?, ?, 'Aktif', ?, NOW(), NOW(), ?)`,
       [santriId, nis, calon.nama_calon, calon.nama_wali, calon.no_hp_santri, calon.no_hp_wali, calon.kategori, tanggalMasuk, req.user?.id ?? null]
     );
-    await conn.execute(
-      `UPDATE pendaftaran SET status = 'Menjadi Santri', nis_generated = ?, santri_id = ? WHERE id = ?`,
-      [nis, santriId, req.params.id]
-    );
+    // Data pendaftaran dihapus setelah menjadi santri; jejaknya tinggal di log.
+    await conn.execute('DELETE FROM pendaftaran WHERE id = ?', [req.params.id]);
     await logActivity(
-      { modul: 'Pendaftaran', aksi: 'Ubah', deskripsi: `Konversi ${calon.nama_calon} menjadi santri (${nis})`, ref_id: req.params.id, userId: req.user?.id },
+      { modul: 'Pendaftaran', aksi: 'Ubah', deskripsi: `Konversi ${calon.nama_calon} menjadi santri (${nis}); data pendaftaran dihapus`, ref_id: santriId, userId: req.user?.id },
       conn
     );
     return { santri_id: santriId, nis };
@@ -243,24 +254,70 @@ pendaftaran.post('/:id/konversi', requireAuth, requireRole(...WRITE_ROLES), asyn
 }));
 masterRoutes.use('/pendaftaran', pendaftaran);
 
+/* ── Tutup buku per tahun ── */
+masterRoutes.get('/tutup-buku', requireAuth, asyncHandler(async (_req, res) => {
+  res.json({ data: await query<Rows>('SELECT * FROM tutup_buku ORDER BY tahun DESC') });
+}));
+
+masterRoutes.post('/tutup-buku/:tahun/tutup', requireAuth, requireRole(...ADMIN_ROLES), asyncHandler(async (req, res) => {
+  const tahun = Number(req.params.tahun);
+  if (!Number.isInteger(tahun) || tahun < 2000) throw badRequest('Tahun tidak valid');
+  const tahunIni = Number(tanggalWibHariIni().slice(0, 4));
+  if (tahun >= tahunIni) throw badRequest('Hanya tahun yang sudah lewat yang dapat ditutup');
+  const rows = await query<Rows>('SELECT status FROM tutup_buku WHERE tahun = ?', [tahun]);
+  if (rows[0]?.status === 'Tutup') throw conflict(`Buku tahun ${tahun} sudah ditutup`);
+  await execute(
+    `INSERT INTO tutup_buku (tahun, status, ditutup_at, ditutup_oleh) VALUES (?, 'Tutup', NOW(), ?)
+     ON DUPLICATE KEY UPDATE status = 'Tutup', ditutup_at = NOW(), ditutup_oleh = VALUES(ditutup_oleh)`,
+    [tahun, req.user?.id ?? null]
+  );
+  await logActivity({ modul: 'Pengaturan', aksi: 'Ubah', deskripsi: `Menutup buku tahun ${tahun}`, ref_id: String(tahun), userId: req.user?.id });
+  res.json({ data: { tahun, status: 'Tutup' } });
+}));
+
+// Membuka kembali tahun yang sudah ditutup: hanya super admin, wajib alasan, tercatat di log.
+masterRoutes.post('/tutup-buku/:tahun/buka', requireAuth, requireRole(...ADMIN_ROLES), asyncHandler(async (req, res) => {
+  const tahun = Number(req.params.tahun);
+  if (!Number.isInteger(tahun) || tahun < 2000) throw badRequest('Tahun tidak valid');
+  const alasan = requireText(req.body?.alasan, 'Alasan membuka kembali');
+  if (alasan.length < 5) throw badRequest('Alasan minimal 5 karakter');
+  const rows = await query<Rows>('SELECT status FROM tutup_buku WHERE tahun = ?', [tahun]);
+  if (!rows[0] || rows[0].status !== 'Tutup') throw conflict(`Buku tahun ${tahun} tidak sedang ditutup`);
+  await execute(
+    `UPDATE tutup_buku SET status = 'Buka', dibuka_at = NOW(), dibuka_oleh = ?, alasan_buka = ? WHERE tahun = ?`,
+    [req.user?.id ?? null, alasan, tahun]
+  );
+  await logActivity({ modul: 'Pengaturan', aksi: 'Ubah', deskripsi: `Membuka kembali buku tahun ${tahun}: ${alasan}`, ref_id: String(tahun), userId: req.user?.id });
+  res.json({ data: { tahun, status: 'Buka' } });
+}));
+
 /* ── Kategori kas (PK komposit) ── */
 masterRoutes.get('/kategori-kas', requireAuth, asyncHandler(async (_req, res) => {
   const rows = await query<Rows>('SELECT jenis, nama FROM kategori_kas ORDER BY jenis, nama');
   res.json({ data: rows });
 }));
 
+/** Kategori yang dipakai sistem untuk entri otomatis. Tidak boleh diganti namanya. */
+const KATEGORI_SISTEM_KAS = ['Syahriyah', 'Kilatan', 'Iuran', 'Pembalikan'];
+
 masterRoutes.put('/kategori-kas/:jenis/:namaLama', requireAuth, requireRole(...ADMIN_ROLES), asyncHandler(async (req, res) => {
   const namaBaru = requireText(req.body?.nama, 'Nama kategori');
-  const hasil = await execute(
-    'UPDATE kategori_kas SET nama = ? WHERE jenis = ? AND nama = ?',
-    [namaBaru, req.params.jenis, req.params.namaLama]
-  );
-  if (!hasil.affectedRows) throw notFound('Kategori tidak ditemukan');
-  await execute('UPDATE buku_kas SET kategori_nama = ? WHERE jenis = ? AND kategori_nama = ?', [
-    namaBaru,
-    req.params.jenis === 'pemasukan' ? 'Pemasukan' : 'Pengeluaran',
-    req.params.namaLama,
-  ]);
+  if (KATEGORI_SISTEM_KAS.includes(req.params.namaLama)) {
+    throw badRequest(`Kategori "${req.params.namaLama}" dipakai sistem dan tidak dapat diganti namanya`);
+  }
+  const { withTransaction } = await import('../db');
+  await withTransaction(async (conn) => {
+    const [hasil] = await conn.execute(
+      'UPDATE kategori_kas SET nama = ? WHERE jenis = ? AND nama = ?',
+      [namaBaru, req.params.jenis, req.params.namaLama]
+    );
+    if (!(hasil as { affectedRows: number }).affectedRows) throw notFound('Kategori tidak ditemukan');
+    // Hanya entri manual. Entri pembayaran dan pembalik tetap terkunci.
+    await conn.execute(
+      'UPDATE buku_kas SET kategori_nama = ? WHERE jenis = ? AND kategori_nama = ? AND sumber_modul IS NULL AND pembalik_dari_id IS NULL',
+      [namaBaru, req.params.jenis === 'pemasukan' ? 'Pemasukan' : 'Pengeluaran', req.params.namaLama]
+    );
+  });
   res.json({ data: { nama: namaBaru } });
 }));
 
@@ -403,8 +460,10 @@ masterRoutes.put('/users/:id', requireAuth, requireRole(...ADMIN_ROLES), asyncHa
 }));
 
 masterRoutes.delete('/users/:id', requireAuth, requireRole(...ADMIN_ROLES), asyncHandler(async (req, res) => {
-  if (req.user?.id === req.params.id) throw badRequest('Tidak dapat menghapus akun sendiri');
-  const hasil = await execute('DELETE FROM users WHERE id = ?', [req.params.id]);
+  if (req.user?.id === req.params.id) throw badRequest('Tidak dapat menonaktifkan akun sendiri');
+  const hasil = await execute("UPDATE users SET status = 'Nonaktif' WHERE id = ?", [req.params.id]);
   if (!hasil.affectedRows) throw notFound('User tidak ditemukan');
+  await execute('DELETE FROM sessions WHERE user_id = ?', [req.params.id]);
+  await logActivity({ modul: 'Pengaturan', aksi: 'Ubah', deskripsi: `Menonaktifkan user ${req.params.id}`, ref_id: req.params.id, userId: req.user?.id });
   res.status(204).end();
 }));

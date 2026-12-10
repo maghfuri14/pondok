@@ -839,6 +839,8 @@ export const SyahriyahPaymentModal: React.FC<SyahriyahPaymentModalProps> = ({
                       <input
                         id="tanggalBayarSyahriyah"
                         type="date"
+                        disabled
+                        title="Tanggal pembayaran otomatis hari ini dan tidak dapat diubah"
                         value={tanggalBayar}
                         onChange={(e) => setTanggalBayar(e.target.value)}
                         className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg outline-none focus:border-[#059669]"

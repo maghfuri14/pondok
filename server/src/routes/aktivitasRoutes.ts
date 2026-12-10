@@ -3,13 +3,29 @@ import { requireAuth, requireRole } from '../auth';
 import { logActivity } from '../audit';
 import { execute, query, withTransaction, type Rows } from '../db';
 import { asyncHandler, badRequest } from '../errors';
-import { ADMIN_ROLES } from '../roles';
+import { ADMIN_ROLES, WRITE_ROLES } from '../roles';
+
+/**
+ * Backup menyimpan tanggal sebagai ISO (mis. 2026-12-06T00:00:00.000Z), sedangkan
+ * kolom MySQL DATE/DATETIME tidak menerima format itu. Nilai diubah ke format MySQL;
+ * objek (JSON) disimpan sebagai string JSON.
+ */
+export function normalisasiNilaiBackup(nilai: unknown): unknown {
+  if (nilai === null || nilai === undefined) return null;
+  if (typeof nilai === 'object') return JSON.stringify(nilai);
+  if (typeof nilai === 'string') {
+    const iso = /^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2}:\d{2})(?:\.\d+)?Z?$/.exec(nilai);
+    if (iso) return iso[2] === '00:00:00' ? iso[1] : `${iso[1]} ${iso[2]}`;
+  }
+  return nilai;
+}
 
 export const aktivitasRoutes = Router();
 
 aktivitasRoutes.get(
   '/aktivitas',
   requireAuth,
+  requireRole(...WRITE_ROLES), // pemilik tidak melihat riwayat aktivitas (keputusan 2026-11)
   asyncHandler(async (req, res) => {
     const conditions: string[] = ['1 = 1'];
     const params: unknown[] = [];
@@ -34,6 +50,7 @@ aktivitasRoutes.get(
 aktivitasRoutes.get(
   '/print-log',
   requireAuth,
+  requireRole(...WRITE_ROLES),
   asyncHandler(async (req, res) => {
     const id = typeof req.query.transaksi_id === 'string' ? req.query.transaksi_id : '';
     const rows = id
@@ -119,7 +136,7 @@ aktivitasRoutes.post(
           const placeholders = keys.map(() => '?').join(', ');
           await conn.execute(
             `INSERT INTO \`${table}\` (${keys.map((k) => `\`${k}\``).join(', ')}) VALUES (${placeholders})`,
-            keys.map((key) => (typeof item[key] === 'object' ? JSON.stringify(item[key]) : item[key])) as any[]
+            keys.map((key) => normalisasiNilaiBackup(item[key])) as any[]
           );
         }
       }

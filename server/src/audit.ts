@@ -4,6 +4,10 @@ import type { PoolConnection } from 'mysql2/promise';
 type Executor = PoolConnection | typeof pool;
 
 export interface ActivityInput {
+  /** Pakai waktu transaksi (@waktu_tx) agar sama persis dengan created_at. */
+  waktuTx?: boolean;
+  /** Waktu eksplisit (dipakai bila tidak memakai @waktu_tx). */
+  waktu?: Date;
   modul: 'Santri' | 'Pendaftaran' | 'Syahriyah' | 'Kilatan' | 'Iuran' | 'Kas' | 'Pengaturan' | 'Sistem';
   aksi: 'Tambah' | 'Ubah' | 'Hapus' | 'Impor' | 'Pembayaran' | 'Pembatalan' | 'Restore' | 'Login';
   deskripsi: string;
@@ -19,9 +23,10 @@ export interface ActivityInput {
 export async function logActivity(input: ActivityInput, executor: Executor = pool): Promise<void> {
   await executor.execute(
     `INSERT INTO activity_log (id, waktu, modul, aksi, deskripsi, ref_id, user_id)
-     VALUES (?, NOW(), ?, ?, ?, ?, ?)`,
+     VALUES (?, ${input.waktuTx ? '@waktu_tx' : '?'}, ?, ?, ?, ?, ?)`,
     [
       `log_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+      ...(input.waktuTx ? [] : [input.waktu ?? new Date()]),
       input.modul,
       input.aksi,
       input.deskripsi.slice(0, 500),
